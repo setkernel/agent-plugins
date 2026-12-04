@@ -12,7 +12,7 @@ from `main`; every merge needs Raghav's code-owner approval.
 | Path | What it is |
 | --- | --- |
 | `.claude-plugin/marketplace.json` | The `setkernel` marketplace. It lists one plugin. |
-| `plugins/setkernel/` | The org plugin: skills `verify`, `review-blockers`, `ship-pr`, `request-review`; subagents `explorer`, `reviewer`; POSIX-shell hooks: `SessionStart` session context, the git guard (`PreToolUse` on Bash, see below), a `PreToolUse` guard that denies remote D1 writes (always on: it has no env switch) and the opt-in `Stop` verify gate. `plugin.json` has no `version`, so every commit on `main` is a release. |
+| `plugins/setkernel/` | The org plugin: skills `verify`, `review-blockers`, `ship-pr`, `request-review`; subagents `explorer`, `reviewer`; POSIX-shell hooks: `SessionStart` session context, the git guard (`PreToolUse` on Bash, see below), a `PreToolUse` guard that denies remote D1 writes (always on: it has no env switch), the opt-in `Stop` verify gate and the `ConfigChange` settings-change audit. `plugin.json` has no `version`, so every commit on `main` is a release. |
 | `rules/org-rules.md` | **The one source of the org rules.** Every session gets them as `claudeMd` in the managed settings; a repo's `AGENTS.md` header links to setkernel/hq's `docs/repo-standard.md`, not to this file. |
 | `managed/settings.base.json` | Hand-edited part of the server-managed settings: the org `permissions.deny` list, the marketplace, the enabled plugin, org-only hooks (`allowManagedHooksOnly`), merging with the VMs' policy file (`managedSourcesBehavior: "merge"`), login, update and retention policy, and the Claude Code telemetry `env` (OTLP to sk-obs01, content redacted; setkernel/hq#90). |
 | `managed/settings.json` | Generated. The draft JSON Raghav pastes into the Claude org console (server-managed settings). |
@@ -20,7 +20,7 @@ from `main`; every merge needs Raghav's code-owner approval.
 | `policy/versions.json` | **The one source of the org version holds** (Node, TypeScript, PHPCS, …). |
 | `plugins/setkernel/policy/holds.md` | Generated. The holds as text; the plugin's SessionStart hook prints it into every Claude session. |
 | `bin/dependabot-policy` | Writes the holds into a repo's `.github/dependabot.yml` (`--check` for drift; `crosses` tells whether a version crosses a hold). Python 3, standard library only. |
-| `tests/run.sh` | Tests for the generator, the session hook, the verify gate, the D1 guard, the request-review skill and `bin/dependabot-policy`. |
+| `tests/run.sh` | Tests for the generator, the session hook, the verify gate, the D1 guard, the settings-change audit, the request-review skill and `bin/dependabot-policy`. |
 
 In Claude Code the plugin's components are namespaced: `/setkernel:verify`, `setkernel:reviewer`.
 
@@ -170,6 +170,37 @@ canaried on one VM before it reaches every seat.
   session whose tree (untracked files included) is unchanged since SessionStart. A tree that
   already passed is not checked again.
 - State (baseline, last green tree, block count, last log) lives in `CLAUDE_PLUGIN_DATA`.
+
+## The settings-change audit (ConfigChange hook)
+
+`hooks/config-change.sh` records every change to a Claude Code settings file as an OTel log event
+(setkernel/agent-plugins#91, setkernel/hq#2193). It blocks nothing: every path exits 0.
+
+- **When**: on `ConfigChange` for the `user_settings`, `project_settings`, `local_settings` and
+  `policy_settings` sources (not `skills`), and on `SessionStart` for the user, project and local
+  files, to catch edits made while no session ran.
+- **What**: the settings file, its source, the names of the keys added, removed and changed, the
+  user (`id -un`), the host and the session. Never a value: `env` can hold tokens. A key is a path
+  of object keys, such as `env.GH_TOKEN` or `permissions.allow`; an array counts as one key.
+- **How it knows**: a snapshot per settings file in `CLAUDE_PLUGIN_DATA` holds each key's name and a
+  32-bit hash of its value, never the value. The first time SessionStart sees a file it only takes
+  the snapshot. Nothing is logged when no key changed, so two open sessions log a change once.
+- **Where to**: OTLP/HTTP JSON to the endpoint Claude Code's own telemetry uses (`/v1/logs` under
+  `OTEL_EXPORTER_OTLP_ENDPOINT`, sk-obs01), with `service.name` `claude-code`. It sends only while
+  `CLAUDE_CODE_ENABLE_TELEMETRY=1` and `OTEL_LOGS_EXPORTER=otlp`, as the managed `env` sets them.
+  The snapshot moves on only once the collector accepts the event, so a change made off the network
+  is sent with the next one. Needs `jq` and `curl`; without them it does nothing.
+
+To list the events, in Grafana Explore pick the Loki data source and run:
+
+```logql
+{service_name="claude-code"} | event_name = `setkernel.config_change`
+  | line_format `{{.user_name}}@{{.host_name}} {{.config_source}} {{.config_file}} added=[{{.config_keys_added}}] removed=[{{.config_keys_removed}}] changed=[{{.config_keys_changed}}]`
+```
+
+Loki's OTLP ingestion turns the dots in attribute names into underscores (`config.keys_added` is
+`config_keys_added`). `config_trigger` is `session_start` for an edit found when a session started,
+and `config_parse_error` is `true` when the file was not valid JSON (no keys are listed then).
 
 ## Try the plugin locally
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Tests for bin/generate, the session hook, the verify gate, the D1 guard, the request-review skill and bin/dependabot-policy. POSIX sh; needs jq for the generator tests.
+# Tests for bin/generate, the session hook, the verify gate, the D1 guard, the settings-change audit, the request-review skill and bin/dependabot-policy. POSIX sh; needs jq for the generator tests.
 # Usage: tests/run.sh            (set SHELL_UNDER_TEST=dash or "busybox sh" to try other shells)
 set -eu
 
@@ -849,6 +849,83 @@ mkdir -p "$tmp/nogit"
 expect 0 '^$' "outside a git repo the gate lets the run stop" -- \
   sh -c "printf '%s' '{\"session_id\":\"s4\"}' | env CLAUDE_PROJECT_DIR='$tmp/nogit' CLAUDE_PLUGIN_DATA='$gstate' SETKERNEL_VERIFY_GATE=1 $sh_cmd '$gate' stop"
 expect 0 "" "the repo's own index is untouched" -- git -C "$gaterepo" diff --cached --quiet
+
+# The ConfigChange audit hook (#91): logs which keys of a settings file changed, never their values,
+# as an OTLP log event, and always exits 0. A curl stub records what would be sent (and the URL),
+# and fails while $tmp/cc-down exists.
+cc=$root/plugins/setkernel/hooks/config-change.sh
+mkdir -p "$tmp/cc-bin" "$tmp/cc-home/.claude" "$tmp/cc-proj/.claude"
+cat >"$tmp/cc-bin/curl" <<EOF
+#!/bin/sh
+[ -f "$tmp/cc-down" ] && exit 7
+for a in "\$@"; do url=\$a; done
+{ echo "\$url"; cat; echo; } >>"$tmp/cc-sent"
+EOF
+chmod +x "$tmp/cc-bin/curl"
+ccuser=$tmp/cc-home/.claude/settings.json
+printf '{"env":{"GH_TOKEN":"sekrit-one"},"permissions":{"allow":["Bash(ls)"]},"model":"opus"}\n' >"$ccuser"
+# cc_run <mode> <hook-input-json> [VAR=value...]: run the hook as Claude Code would, with the org's telemetry env.
+cc_run() {
+  m=$1 j=$2
+  shift 2
+  printf '%s' "$j" | env PATH="$tmp/cc-bin:$PATH" HOME="$tmp/cc-home" CLAUDE_CONFIG_DIR= CLAUDE_PROJECT_DIR="$tmp/cc-proj" \
+    CLAUDE_PLUGIN_DATA="$tmp/cc-data" CLAUDE_CODE_ENABLE_TELEMETRY=1 OTEL_LOGS_EXPORTER=otlp \
+    OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf OTEL_EXPORTER_OTLP_ENDPOINT=http://collector.test:4318/ \
+    OTEL_EXPORTER_OTLP_LOGS_ENDPOINT= "$@" $sh_cmd "$cc" "$m"
+}
+cc_in="{\"session_id\":\"s1\",\"hook_event_name\":\"ConfigChange\",\"source\":\"user_settings\",\"file_path\":\"$ccuser\"}"
+# cc_attr <name>: that attribute of the last event sent.
+cc_attr() { tail -n 1 "$tmp/cc-sent" | jq -r --arg k "$1" '.resourceLogs[0].scopeLogs[0].logRecords[0].attributes[] | select(.key == $k) | .value.stringValue'; }
+cc_sent() { if [ -f "$tmp/cc-sent" ]; then grep -c '^{' "$tmp/cc-sent"; else echo 0; fi; }
+
+expect 0 "config-change.sh" "hooks.json runs the audit hook on ConfigChange" -- jq -r '.hooks.ConfigChange[0].hooks[0].command' "$root/plugins/setkernel/hooks/hooks.json"
+expect 0 "^user_settings|project_settings|local_settings|policy_settings$" "for the settings sources, not skills" -- jq -r '.hooks.ConfigChange[0].matcher' "$root/plugins/setkernel/hooks/hooks.json"
+expect 0 'config-change.sh\\" start' "and on SessionStart for changes made between sessions" -- jq -r '[.hooks.SessionStart[0].hooks[].command] | @json' "$root/plugins/setkernel/hooks/hooks.json"
+expect 0 '^$' "SessionStart on a new machine prints nothing" -- cc_run start '{"session_id":"s1"}'
+expect 0 "^0$" "and sends nothing: it only takes the snapshot" -- cc_sent
+printf '{"env":{"GH_TOKEN":"sekrit-two","NEW_VAR":"x"},"permissions":{"allow":["Bash(ls)","Bash(rm:*)"]}}\n' >"$ccuser"
+expect 0 '^$' "a changed settings file: the hook prints nothing and exits 0" -- cc_run change "$cc_in"
+expect 0 "^1$" "and sends one event" -- cc_sent
+expect 0 "^http://collector.test:4318/v1/logs$" "to the OTLP logs endpoint" -- sed -n 1p "$tmp/cc-sent"
+expect 0 "^env.NEW_VAR$" "it names the added key" -- cc_attr config.keys_added
+expect 0 "^model$" "the removed key" -- cc_attr config.keys_removed
+expect 0 "^env.GH_TOKEN,permissions.allow$" "and the changed keys" -- cc_attr config.keys_changed
+expect 0 "^$ccuser$" "the settings file" -- cc_attr config.file
+expect 0 "^user_settings$" "its source" -- cc_attr config.source
+expect 0 "^$(id -un)$" "the user" -- cc_attr user.name
+expect 0 "^$(uname -n)$" "and the host" -- cc_attr host.name
+expect 0 "^setkernel.config_change$" "as a setkernel.config_change event" -- cc_attr event.name
+expect 1 "" "no value reaches the event" -- grep -e sekrit -e 'Bash(rm' -e opus "$tmp/cc-sent"
+expect 1 "" "nor the snapshot" -- grep -r -e sekrit -e Bash -e opus "$tmp/cc-data"
+expect 0 '^$' "a second session seeing the same change" -- cc_run change "$cc_in"
+expect 0 "^1$" "sends nothing more" -- cc_sent
+touch "$tmp/cc-down"
+printf '{"env":{"GH_TOKEN":"sekrit-two"}}\n' >"$ccuser"
+expect 0 '^$' "with the collector down the hook still exits 0" -- cc_run change "$cc_in"
+rm -f "$tmp/cc-down"
+printf '{"env":{"GH_TOKEN":"sekrit-two"},"model":"sonnet"}\n' >"$ccuser"
+expect 0 '^$' "SessionStart after edits made between sessions" -- cc_run start '{"session_id":"s2"}'
+expect 0 "^2$" "sends them" -- cc_sent
+expect 0 "^env.NEW_VAR,permissions.allow$" "with the change the collector missed" -- cc_attr config.keys_removed
+expect 0 "^model$" "and the new one" -- cc_attr config.keys_added
+expect 0 "^session_start$" "marked as found at session start" -- cc_attr config.trigger
+printf '{"env": {' >"$ccuser"
+expect 0 '^$' "a settings file that isn't JSON: exit 0" -- cc_run change "$cc_in"
+expect 0 "^true$" "and the event says it could not be read" -- cc_attr config.parse_error
+printf '{"env":{"GH_TOKEN":"sekrit-two"},"model":"sonnet","effortLevel":"high"}\n' >"$ccuser"
+expect 0 '^$' "after it" -- cc_run change "$cc_in"
+expect 0 "^effortLevel$" "the next change compares with the last good snapshot" -- cc_attr config.keys_added
+printf '{"permissions":{"allow":["Bash(ls)"]}}\n' >"$tmp/cc-proj/.claude/settings.local.json"
+expect 0 '^$' "a local settings file seen first on ConfigChange" -- \
+  cc_run change "{\"source\":\"local_settings\",\"file_path\":\"$tmp/cc-proj/.claude/settings.local.json\"}"
+expect 0 "^permissions.allow$" "logs all its keys as added" -- cc_attr config.keys_added
+before=$(cc_sent)
+expect 0 '^$' "a skills change is not a settings file" -- cc_run change "{\"source\":\"skills\",\"file_path\":\"$ccuser\"}"
+expect 0 '^$' "garbage on stdin" -- cc_run change 'not json'
+printf '{"model":"haiku"}\n' >"$ccuser"
+expect 0 '^$' "telemetry off" -- cc_run change "$cc_in" CLAUDE_CODE_ENABLE_TELEMETRY=
+expect 0 '^$' "an OTLP gRPC collector" -- cc_run change "$cc_in" OTEL_EXPORTER_OTLP_PROTOCOL=grpc
+expect 0 "^$before$" "none of those sent anything" -- cc_sent
 
 # bin/dependabot-policy: writes the block, is idempotent, keeps the repo's own ignores, lifts cleanly.
 dp() { python3 "$root/bin/dependabot-policy" "$@"; }
