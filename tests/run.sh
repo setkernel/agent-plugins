@@ -849,6 +849,17 @@ mkdir -p "$tmp/nogit"
 expect 0 '^$' "outside a git repo the gate lets the run stop" -- \
   sh -c "printf '%s' '{\"session_id\":\"s4\"}' | env CLAUDE_PROJECT_DIR='$tmp/nogit' CLAUDE_PLUGIN_DATA='$gstate' SETKERNEL_VERIFY_GATE=1 $sh_cmd '$gate' stop"
 expect 0 "" "the repo's own index is untouched" -- git -C "$gaterepo" diff --cached --quiet
+# A host without make (some agent runners have none): `make check` can't run, so the gate says so and
+# lets the run stop, instead of blocking it three times on "make: not found" (#98).
+nomake=$tmp/nomake-bin
+mkdir -p "$nomake"
+for t in ${sh_cmd%% *} sh git cat cp rm mkdir find tr sed awk cut grep head tail; do
+  p=$(command -v "$t") && ln -sf "$p" "$nomake/$t"
+done
+printf 'no make\n' >>"$gaterepo/new.txt"
+gate stop '{"session_id":"s5"}' PATH="$nomake" >"$tmp/gate-out" || true
+expect 1 "" "without make on the PATH the gate does not block" -- grep '"decision"' "$tmp/gate-out"
+expect 0 "make is not installed" "and tells the user the check was not run" -- jq -er .systemMessage "$tmp/gate-out"
 
 # bin/dependabot-policy: writes the block, is idempotent, keeps the repo's own ignores, lifts cleanly.
 dp() { python3 "$root/bin/dependabot-policy" "$@"; }
