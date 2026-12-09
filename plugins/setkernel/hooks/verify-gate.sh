@@ -8,7 +8,7 @@
 # Skipped for read-only runs: plan mode, the explorer/reviewer/Explore/Plan agents, and a session
 # whose tree is unchanged since it started. Blocks at most SETKERNEL_VERIFY_GATE_MAX times (3),
 # then lets the run stop with the failure reported. Reads the hook JSON on stdin; POSIX sh, no jq.
-# Fails open: anything unexpected (no git, no state dir) lets the run stop.
+# Fails open: anything unexpected (no git, no state dir, no make) lets the run stop.
 mode=${1:-stop}
 [ "${SETKERNEL_VERIFY_GATE:-}" = 1 ] || exit 0
 
@@ -72,6 +72,13 @@ max=${SETKERNEL_VERIFY_GATE_MAX:-3}
 case $max in '' | *[!0-9]*) max=3 ;; esac
 blocks=$(cat "$key.blocks" 2>/dev/null)
 case $blocks in '' | *[!0-9]*) blocks=0 ;; esac
+
+# A host without make can't run `make check`: say so and let the run stop, rather than block on
+# "make: not found", which nothing in the repo can fix.
+if [ -z "${SETKERNEL_VERIFY_CMD:-}" ] && ! command -v make >/dev/null 2>&1; then
+  printf '{"systemMessage":"setkernel verify gate: `make check` not run: make is not installed on this machine, so this run was not gated."}\n'
+  exit 0
+fi
 
 log=$key.log
 sh -c "$cmd" >"$log" 2>&1 </dev/null

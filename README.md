@@ -164,6 +164,7 @@ canaried on one VM before it reaches every seat.
 
 - On Stop it runs `make check` (or `SETKERNEL_VERIFY_CMD`) and, while it fails, blocks with the
   failing steps and their last output lines as the reason. No `check` target: nothing to gate.
+  No `make` on the machine: the check is not run, and the run stops with a note saying so.
 - It blocks at most `SETKERNEL_VERIFY_GATE_MAX` times (3) in a row, then lets the run stop and
   shows the failure; a green check resets the count.
 - It skips read-only runs: plan mode, the `explorer`, `reviewer`, `Explore` and `Plan` agents, and a
