@@ -127,9 +127,9 @@ triage access and push through the broker.
 
 ## Version holds
 
-Some versions are held back org-wide until Raghav has tested the next one: Node and `@types/node`
-stay on 24 until Node 26 is LTS, TypeScript stays on 6.0.x while Svelte, Astro and typescript-eslint
-reject 7, PHPCS stays on 3.x for WPCS. Each hold in `policy/versions.json` says what is held, why
+Some versions are held back org-wide until Raghav has tested the next one: TypeScript stays on
+6.0.x while Svelte, Astro and typescript-eslint reject 7, PHPCS stays on 3.x for WPCS. (The Node 24
+hold was lifted on 2026-11-24, #85.) Each hold in `policy/versions.json` says what is held, why
 (with evidence), what lifts it, and the Dependabot `ignore` entries per ecosystem. Repo-specific pins
 (for example an Expo-pinned set) stay in that repo's own config. Plan: setkernel/hq#87.
 

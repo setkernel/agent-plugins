@@ -39,7 +39,7 @@ that tree, with its exact result.
   `file:line` they point to.
 - A step that cannot run here (needs a secret, a service, the house LAN) is "not run" with the
   reason, never "passed". `make check` exiting 2 with "needs Docker (or OrbStack)" is "not run"
-  for that reason. Any other non-zero exit is a failure: report it as above. A sandbox refusal is not a code failure: rerun outside it and record both.
+  for that reason. Any other non-zero exit is a failure: report it as above. A sandbox refusal is not a code failure: report the step as "not run" with the restriction it hit. Rerun outside the sandbox only where your session allows it, and then record both results.
 
 ## Flaky or real
 

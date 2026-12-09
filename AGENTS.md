@@ -12,12 +12,13 @@ Public on purpose so sessions and CI read it without credentials.
 
 ## Commands
 ```sh
-# install:  nothing to install; needs POSIX sh, jq, diff (and shellcheck for lint)
+# install:  nothing to install; needs POSIX sh, jq, diff; the tests also need git, make and python3
+#           (without make, the verify-gate tests fail); shellcheck for lint
 # test:     bash tests/run.sh          (SHELL_UNDER_TEST=dash or "busybox sh" to try other shells)
 # generate: bin/generate               (rewrites the generated files; commit them with the change)
 # lint:     bin/generate --check
 #           shellcheck -S warning bin/generate plugins/setkernel/hooks/*.sh plugins/setkernel/skills/request-review/*.sh tests/run.sh
-#           for f in .claude-plugin/marketplace.json plugins/setkernel/.claude-plugin/plugin.json plugins/setkernel/hooks/hooks.json managed/*.json; do jq empty "$f"; done
+#           for f in .claude-plugin/marketplace.json plugins/setkernel/.claude-plugin/plugin.json plugins/setkernel/hooks/hooks.json managed/*.json policy/versions.json; do jq empty "$f"; done
 # plugin:   claude plugin validate .   (the only expected warning is the missing `version`)
 # try it:   a renamed copy (managed seats ignore --plugin-dir ./plugins/setkernel: the plugin is locked)
 #           d=$(mktemp -d) && cp -R plugins/setkernel "$d/" && jq '.name = "setkernel-try"' plugins/setkernel/.claude-plugin/plugin.json >"$d/setkernel/.claude-plugin/plugin.json" && claude --plugin-dir "$d/setkernel"
