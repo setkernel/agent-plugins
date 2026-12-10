@@ -971,7 +971,10 @@ case "\$*" in
     printf '%s\n' zz-author zz-me realRaghavGupta zz-a zz-b zz-c ;;
   "api repos/example/app/pulls/1") cat "$rs/pr.json" ;;
   "api repos/example/app/pulls/1/requested_reviewers --jq .users[].login") cat "$rs/requested" ;;
-  "api graphql "*) cat "$rs/stale" 2>/dev/null; [ ! -f "$rs/nostale" ] || { echo "gh: Something went wrong (HTTP 502)" >&2; exit 1; } ;;
+  "api graphql "*)
+    # with a GraphQL reply on file, apply the script's own --jq to it, as gh does
+    if [ -f "$rs/graphql.json" ]; then while [ "\$1" != --jq ]; do shift; done; jq -r "\$2" "$rs/graphql.json"; exit; fi
+    cat "$rs/stale" 2>/dev/null; [ ! -f "$rs/nostale" ] || { echo "gh: Something went wrong (HTTP 502)" >&2; exit 1; } ;;
   *" search/issues "*) l=\${*##*review-requested:}; l=\${l%% *}; cat "$rs/load-\$l" 2>/dev/null || echo 0 ;;
   *"POST repos/example/app/pulls/1/requested_reviewers -f reviewers[]="*)
     l=\${*##*=}
@@ -1059,6 +1062,27 @@ rr_pr open false '' && : >"$rs/nostale"
 expect 1 "cannot read whose change request stands on https://github.com/example/app/pull/1" \
   "a failed read of the reviews stops it before asking anyone" -- rr_run
 expect 0 "^0$" "and posts nothing" -- posts ''
+
+# A fix that only edits the PR description (hq#2379): a change request on the head that predates the body's last
+# edit is asked again; one after the edit, an approval, or one with no edit at all is not.
+rr_gql() { # rr_gql <lastEditedAt JSON> <state> <submittedAt> <commit>: zz-a's latest opinionated review
+  printf '{"data":{"repository":{"pullRequest":{"headRefOid":"h1","lastEditedAt":%s,"latestOpinionatedReviews":{"nodes":[{"state":"%s","submittedAt":"%s","author":{"login":"zz-a"},"commit":{"oid":"%s"}}]}}}}}\n' \
+    "$1" "$2" "$3" "$4" >"$rs/graphql.json"
+}
+rr_pr open false '' && rr_gql '"2026-12-10T07:15:00Z"' CHANGES_REQUESTED 2026-12-10T07:11:01Z h1
+expect 0 "asking zz-a again: their change request stands on an older commit or PR description" \
+  "a change request on the head older than the body's last edit is asked again" -- rr_run
+expect 0 "^zz-a zz-b $" "first, then the least busy other seat" -- sh -c "tr '\n' ' ' <'$rs/requested'"
+rr_pr open false '' && rr_gql '"2026-12-10T07:15:00Z"' CHANGES_REQUESTED 2026-12-10T07:11:01Z h0
+expect 0 "asking zz-a again" "one on an older commit is still asked again" -- rr_run
+# rr_not_again <lastEditedAt JSON> <state> <why>
+rr_not_again() {
+  rr_pr open false '' && rr_gql "$1" "$2" 2026-12-10T07:11:01Z h1
+  expect 0 "^Review requested from zz-b zz-c on" "not asked again: $3" -- rr_run
+}
+rr_not_again '"2026-12-10T07:10:00Z"' CHANGES_REQUESTED "the body was edited before the change request"
+rr_not_again null CHANGES_REQUESTED "the body was never edited"
+rr_not_again '"2026-12-10T07:15:00Z"' APPROVED "the seat approved"
 
 # The suite passes with SETKERNEL_GUARD_NO_PUSH=1 in its environment (as in sk-agent runs). One nested run, not recursive.
 if [ -z "${SETKERNEL_TESTS_NESTED:-}" ]; then

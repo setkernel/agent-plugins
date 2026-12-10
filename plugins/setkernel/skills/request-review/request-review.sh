@@ -16,6 +16,8 @@
 # Run it again after a push (#82): a seat whose change request stands on an older commit is asked
 # again first, since the gate holds the PR until that seat reviews the new head. GitHub's
 # latestOpinionatedReviews says whose change request stands (a later comment doesn't lift it).
+# So is one whose change request is on the head but older than the PR body's last edit: a fix that
+# only edits the description (hq#2379) moves no commit.
 set -u
 org=setkernel
 team=seats
@@ -87,18 +89,20 @@ ask() {
   have=$(seats "$now")
 }
 
-# Seats whose change request stands on an older commit than the head: ask them again first.
+# Seats whose change request stands on an older commit than the head, or predates the body's last
+# edit (both times are ISO 8601 UTC, so they compare as strings): ask them again first.
 stale=$(gh api graphql -F num="$num" -f owner="${repo%/*}" -f name="${repo#*/}" -f query='
   query($owner: String!, $name: String!, $num: Int!) { repository(owner: $owner, name: $name) {
-    pullRequest(number: $num) { headRefOid latestOpinionatedReviews(first: 100) {
-      nodes { state author { login } commit { oid } } } } } }' \
-  --jq '.data.repository.pullRequest | .headRefOid as $h | .latestOpinionatedReviews.nodes[]
-    | select(.state == "CHANGES_REQUESTED" and .author != null and .commit.oid != $h) | .author.login') ||
+    pullRequest(number: $num) { headRefOid lastEditedAt latestOpinionatedReviews(first: 100) {
+      nodes { state submittedAt author { login } commit { oid } } } } } }' \
+  --jq '.data.repository.pullRequest | .headRefOid as $h | .lastEditedAt as $e | .latestOpinionatedReviews.nodes[]
+    | select(.state == "CHANGES_REQUESTED" and .author != null
+        and (.commit.oid != $h or ($e != null and .submittedAt != null and $e > .submittedAt))) | .author.login') ||
   die "cannot read whose change request stands on $url"
 for login in $(seats "$stale"); do
   [ "$login" = "$me" ] && continue
   printf '%s\n' "$now" | grep -Fqx -e "$login" && continue
-  echo "request-review: asking $login again: their change request stands on an older commit." >&2
+  echo "request-review: asking $login again: their change request stands on an older commit or PR description." >&2
   ask "$login"
 done
 
