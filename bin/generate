@@ -34,7 +34,7 @@ render_holds() {
   jq -r --arg url "$policy_url" '
     "# Version holds (setkernel org policy)",
     "",
-    "Source: \($url). Never raise a held dependency past its hold anywhere: package.json and lockfiles, `.nvmrc`, `engines`, `actions/setup-node`, Docker images, the runner image. A Dependabot PR that crosses a hold gets closed with a comment naming the hold. A hold changes only when Raghav updates the source; to propose lifting one, open an issue in setkernel/hq.",
+    "Source: \($url). Never raise a held dependency past its hold anywhere: package.json and lockfiles, `.nvmrc`, `engines`, `actions/setup-node`, Docker images, the runner image. A hold changes only when Raghav updates the source; to propose lifting one, open an issue in setkernel/hq.",
     "",
     (.holds[] | "- **\(.id)**: \(.summary). \(.rule) Why: \(.why) Lifts when: \(.lift)")
   ' "$root/policy/versions.json"

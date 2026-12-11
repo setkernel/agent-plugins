@@ -65,8 +65,8 @@ A Claude Lead or raghav-dev session acts on Raghav's login, so it never posts `/
 When GitHub, Claude, Infisical, Cloudflare, Grafana or a machine you need doesn't answer, stop that work: commit it
 locally on your branch, retry later, post one line to Buzz or the issue once you can. Never work around the outage
 (pushing elsewhere, copied secrets, hand merges, skipped checks); only Raghav decides break-glass.
-## Version holds
-Never raise a held dependency (Node, TypeScript, PHPCS…; see the session context) past its hold until Raghav lifts it.
+## Dependencies
+Never raise a held dependency past its hold (session context). No Dependabot (2026-12-11): raise one on purpose, in one PR.
 ## Fonts
 Every typeface (sites, apps, documents, generated images) is a self-hosted Google Font: subset woff2 for the web, TTF
 for image renders, committed with its licence or from a pinned Fontsource package. No runtime fonts from
