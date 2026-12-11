@@ -287,7 +287,7 @@ hookrepo=$tmp/hookrepo
 mkdir -p "$hookrepo" && git -C "$hookrepo" init -q
 expect 0 "Version holds (setkernel org policy)" "the session hook prints the holds" -- \
   env CLAUDE_PROJECT_DIR="$hookrepo" sh "$root/plugins/setkernel/hooks/session-context.sh"
-expect 0 "typescript-6.0" "the printed holds name each hold" -- \
+expect 0 "phpcs-3" "the printed holds name each hold" -- \
   env CLAUDE_PROJECT_DIR="$hookrepo" sh "$root/plugins/setkernel/hooks/session-context.sh"
 expect 0 "^- Working tree: clean" "inside a work tree the hook prints the branch and working tree" -- \
   env CLAUDE_PROJECT_DIR="$hookrepo" sh "$root/plugins/setkernel/hooks/session-context.sh"
@@ -298,7 +298,7 @@ mkdir -p "$hookdir"
 hook_out() {
   env GIT_CEILING_DIRECTORIES="$tmp" CLAUDE_PROJECT_DIR="$hookdir" sh "$1/plugins/setkernel/hooks/session-context.sh"
 }
-for pattern in "^# Session context (setkernel plugin)" "^- Follow the setkernel org rules" "typescript-6.0"; do
+for pattern in "^# Session context (setkernel plugin)" "^- Follow the setkernel org rules" "phpcs-3"; do
   expect 0 "$pattern" "outside a work tree the hook prints: $pattern" -- hook_out "$root"
 done
 expect 1 "" "outside a work tree the hook leaves out the branch and working-tree lines" -- \
@@ -940,6 +940,15 @@ expect 0 "^$before$" "none of those sent anything" -- cc_sent
 
 # bin/dependabot-policy: writes the block, is idempotent, keeps the repo's own ignores, lifts cleanly.
 dp() { python3 "$root/bin/dependabot-policy" "$@"; }
+# A fixed policy for these tests (an npm hold and a composer hold), so lifting a live hold does not change them.
+holds_fixture=$tmp/holds-fixture.json
+cat >"$holds_fixture" <<'EOF'
+{"holds": [
+  {"id": "typescript-6.0", "dependabot": {"npm": [{"dependency-name": "typescript", "versions": [">=6.1.0"]}]}},
+  {"id": "phpcs-3", "dependabot": {"composer": [{"dependency-name": "squizlabs/php_codesniffer", "versions": [">=4.0.0"]}]}}
+]}
+EOF
+dpf() { dp --policy "$holds_fixture" "$@"; }
 dbrepo() {
   d=$tmp/db-$1
   mkdir -p "$d/.github"
@@ -962,9 +971,9 @@ updates:
 EOF
 )
 cp "$d/.github/dependabot.yml" "$tmp/plain.orig"
-expect 1 "stale: " "--check reports a repo without the block" -- dp --check "$d"
-expect 0 "wrote " "the block is written" -- dp "$d"
-expect 0 "current: " "a second run changes nothing" -- dp --check "$d"
+expect 1 "stale: " "--check reports a repo without the block" -- dpf --check "$d"
+expect 0 "wrote " "the block is written" -- dpf "$d"
+expect 0 "current: " "a second run changes nothing" -- dpf --check "$d"
 expect 0 '"typescript" # typescript-6.0' "the npm entry gets the TypeScript hold" -- cat "$d/.github/dependabot.yml"
 expect 1 "" "no composer hold lands in an npm-only file" -- grep squizlabs "$d/.github/dependabot.yml"
 expect 0 "  # Actions: weekly." "the next entry's comment stays with it" -- sed -n '/<<< setkernel/,$p' "$d/.github/dependabot.yml"
@@ -982,7 +991,7 @@ updates:
       - dependency-name: 'acme/thing'
 EOF
 )
-dp "$d" >/dev/null
+dpf "$d" >/dev/null
 expect 0 "acme/thing" "the repo's own ignore entries stay" -- cat "$d/.github/dependabot.yml"
 expect 0 "# <<< setkernel version holds" "the block goes first under the existing ignore:" -- \
   sh -c "grep -A1 '^    ignore:' '$d/.github/dependabot.yml' | tail -1 | grep -q 'setkernel version holds' && grep '<<<' '$d/.github/dependabot.yml'"
@@ -994,7 +1003,7 @@ updates:
     ignore: [{dependency-name: x}]
 EOF
 )
-expect 2 "flow-style" "flow-style ignore is refused" -- dp "$d"
+expect 2 "flow-style" "flow-style ignore is refused" -- dpf "$d"
 expect 0 "nothing to do" "a repo without dependabot.yml is fine" -- dp "$tmp/hookrepo"
 
 # Quote style: follow the file (Prettier with singleQuote), and keep a block a formatter rewrote.
@@ -1008,10 +1017,10 @@ updates:
         patterns: ['*']
 EOF
 )
-dp "$d" >/dev/null
+dpf "$d" >/dev/null
 expect 0 "dependency-name: 'typescript' # typescript-6.0" "a single-quoted file gets a single-quoted block" -- cat "$d/.github/dependabot.yml"
 expect 0 "versions: \['>=6.1.0'\]" "the versions list is single-quoted too" -- cat "$d/.github/dependabot.yml"
-expect 0 "current: " "the single-quoted block is current" -- dp --check "$d"
+expect 0 "current: " "the single-quoted block is current" -- dpf --check "$d"
 d=$(dbrepo reformatted <<'EOF'
 version: 2
 updates:
@@ -1019,15 +1028,15 @@ updates:
     directory: /
 EOF
 )
-dp "$d" >/dev/null
+dpf "$d" >/dev/null
 sed -i.bak -e "s/\"typescript\"/'typescript'/" -e "s/\[\">=6.1.0\"\]/['>=6.1.0']/" "$d/.github/dependabot.yml"
 rm -f "$d/.github/dependabot.yml.bak"
-expect 0 "current: " "a block a formatter re-quoted stays current" -- dp --check "$d"
+expect 0 "current: " "a block a formatter re-quoted stays current" -- dpf --check "$d"
 
-expect 0 "typescript-6.0" "TypeScript 7 crosses its hold" -- dp crosses npm typescript 7.0.2
-expect 1 "" "TypeScript 6.0.3 does not cross" -- dp crosses npm typescript 6.0.3
-expect 1 "" "@types/node 26 crosses no hold (node-24 lifted 2026-11-24)" -- dp crosses npm @types/node 26.6.4
-expect 1 "" "a hold only applies to its ecosystem" -- dp crosses github-actions typescript 7.0.0
+expect 0 "typescript-6.0" "TypeScript 7 crosses its hold" -- dp crosses --policy "$holds_fixture" npm typescript 7.0.2
+expect 1 "" "TypeScript 6.0.3 does not cross" -- dp crosses --policy "$holds_fixture" npm typescript 6.0.3
+expect 1 "" "@types/node 26 crosses no hold (node-24 lifted 2026-11-24)" -- dp crosses --policy "$holds_fixture" npm @types/node 26.6.4
+expect 1 "" "a hold only applies to its ecosystem" -- dp crosses --policy "$holds_fixture" github-actions typescript 7.0.0
 
 # The verify skill (#15) tells the reader to prefer `make check` and how to report Docker-less runs.
 skill=$root/plugins/setkernel/skills/verify/SKILL.md

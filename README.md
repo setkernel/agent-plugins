@@ -127,9 +127,9 @@ triage access and push through the broker.
 
 ## Version holds
 
-Some versions are held back org-wide until Raghav has tested the next one: TypeScript stays on
-6.0.x while Svelte, Astro and typescript-eslint reject 7, PHPCS stays on 3.x for WPCS. (The Node 24
-hold was lifted on 2026-11-24, #85.) Each hold in `policy/versions.json` says what is held, why
+Some versions are held back org-wide until Raghav has tested the next one: PHPCS stays on 3.x for
+WPCS. (The Node 24 hold was lifted on 2026-11-24, #85, and the TypeScript 6.0 hold on 2026-12-11:
+every repo moves to TypeScript 7.) Each hold in `policy/versions.json` says what is held, why
 (with evidence), what lifts it, and the Dependabot `ignore` entries per ecosystem. Repo-specific pins
 (for example an Expo-pinned set) stay in that repo's own config. Plan: setkernel/hq#87.
 
@@ -153,7 +153,7 @@ Apply to a repository by hand:
 ```sh
 python3 bin/dependabot-policy --check /path/to/repo   # exit 1 and a diff when stale
 python3 bin/dependabot-policy /path/to/repo           # write it
-python3 bin/dependabot-policy crosses npm typescript 7.0.2   # prints typescript-6.0, exit 0
+python3 bin/dependabot-policy crosses composer squizlabs/php_codesniffer 4.0.4   # prints phpcs-3, exit 0
 ```
 
 ## The verify gate (Stop hook)

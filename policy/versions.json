@@ -2,17 +2,6 @@
   "$comment": "setkernel org version holds: the one source. Each hold keeps every setkernel repo below a version until Raghav has tested it. Edit here (Raghav's approval), run bin/generate, merge; the plugin shows the change in every Claude session and hq's version-policy workflow brings each repo's .github/dependabot.yml in line. Repo-specific pins stay in that repo's own config. Dependabot ignore entries use each ecosystem's version syntax; bin/dependabot-policy only evaluates '>=X.Y.Z' forms when matching open PRs.",
   "holds": [
     {
-      "id": "typescript-6.0",
-      "summary": "TypeScript stays on 6.0.x",
-      "rule": "typescript 6.0.x in every package.json and lockfile; no TypeScript 7 or 6.1, including through tools that bundle it.",
-      "why": "Peer ranges on 2026-10-13 reject 7.0: svelte-check 4.7.6 (^5 || ^6), @sveltejs/kit 3.0.1 (^6.0.0), svelte2tsx 0.7.61 (^6), @astrojs/check 0.9.10 (^5 || ^6); typescript-eslint 8.71.2 accepts only <6.1.0.",
-      "lift": "Those peer ranges include the new version and Raghav has tested it.",
-      "ref": "https://github.com/setkernel/hq/issues/87",
-      "dependabot": {
-        "npm": [{ "dependency-name": "typescript", "versions": [">=6.1.0"] }]
-      }
-    },
-    {
       "id": "phpcs-3",
       "summary": "PHP_CodeSniffer stays on 3.x",
       "rule": "squizlabs/php_codesniffer 3.x wherever WordPress Coding Standards (WPCS) is used.",
