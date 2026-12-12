@@ -84,6 +84,14 @@ expect 0 '"merge"' "managedSourcesBehavior is merge" -- settings_key .managedSou
 expect 1 "" "strictKnownMarketplaces is left out" -- settings_key 'has("strictKnownMarketplaces")'
 expect 0 "true" "the setkernel marketplace and plugin stay" -- \
   settings_key '.extraKnownMarketplaces.setkernel.source.repo == "setkernel/agent-plugins" and .enabledPlugins["setkernel@setkernel"] == true'
+# The stack's first-party docs tooling (#116): Svelte's and Better Auth's own plugins, from their own repos,
+# and the two vendor-hosted docs servers that no vendor plugin ships on its own.
+expect 0 "true" "Svelte's official plugin is enabled from sveltejs/ai-tools" -- \
+  settings_key '.extraKnownMarketplaces.svelte.source.repo == "sveltejs/ai-tools" and .enabledPlugins["svelte@svelte"] == true'
+expect 0 "true" "Better Auth's official skills are enabled from better-auth/skills" -- \
+  settings_key '.extraKnownMarketplaces["better-auth-agent-skills"].source.repo == "better-auth/skills" and .enabledPlugins["auth-skills@better-auth-agent-skills"] == true'
+expect 0 "true" "the plugin serves the Better Auth and Cloudflare docs MCP servers" -- \
+  jq -e '.mcpServers["better-auth-docs"].url == "https://mcp.better-auth.com/mcp" and .mcpServers["cloudflare-docs"].url == "https://docs.mcp.cloudflare.com/mcp"' "$root/plugins/setkernel/.mcp.json"
 
 # The org rules load into every session: keep them to the README's 40–80 lines (#23, #58; 80 since they became the one copy, setkernel/hq#1521).
 expect 0 "" "the org rules stay within 80 lines" -- test "$(wc -l <"$root/rules/org-rules.md")" -le 80
