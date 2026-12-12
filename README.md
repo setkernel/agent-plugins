@@ -83,7 +83,7 @@ git guard covers only the git commands a text rule can't pin down. The other hoo
   package, used in Docker builds).
 - **To verify that policy reached a seat**, `OTEL_LOG_MANAGED_SETTINGS=1` (set in `env`) makes Claude
   Code log the managed settings it loaded; check that log. A denied command run in a session is the
-  second check. This is the way to verify delivery on a VM (hq#314).
+  second check. This is the way to verify delivery on a VM (see the tracking issue for the result).
 - The git guard splits command lines on newlines too, so a multi-line commit message, PR body or
   heredoc with a line that starts `git reset --hard` or `git clean -f` is blocked: reword the line.
 
@@ -110,13 +110,16 @@ git proxy, with the creator's access and no branch restriction. So:
   beyond the local one.
 
 ### Do these settings reach the agent VMs?
-Unconfirmed. On 2026-10-20 the VMs' `~/.claude/remote-settings.json` was 0 bytes (2 on one VM) and
-none has `/etc/claude-code/managed-settings.json` (setkernel/hq#314). Until that issue shows a
-managed deny rule blocking on a VM, assume `managed/settings.json` (deny rules, `allowManagedHooksOnly`,
-the version pin) does **not** reach them, and that a VM gets this plugin's hooks only if it installs
-the plugin itself. If the cache turns out to be empty, the fix is hq#314's: a login type that
-receives managed settings, or installing `managed/settings.json` as
-`/etc/claude-code/managed-settings.json`.
+Yes, confirmed on 2026-10-26 in the tracking issue: a managed deny rule blocked a command on a
+VM, and all four VMs resolve the org's settings. So `managed/settings.json` (deny rules,
+`allowManagedHooksOnly`, the version pin) reaches the VMs.
+
+Earlier, on 2026-10-20, the VMs' `~/.claude/remote-settings.json` was 0 bytes (2 on one VM) and none
+had `/etc/claude-code/managed-settings.json`; the 2026-10-26 result supersedes that.
+
+Still open: whether the telemetry `env` keys apply at managed scope on the VMs. The 2026-10-26 check
+covered deny rules and the resolved org settings, not those keys; verify with the
+`OTEL_LOG_MANAGED_SETTINGS=1` log (above).
 
 These are a speed bump against mistakes, not the security boundary. Bash rules and the guard match
 command text, so a script, `/usr/bin/git`, a variable or `python -c` still gets past them, and
