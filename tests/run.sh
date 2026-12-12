@@ -139,6 +139,9 @@ expect 0 "none missing" "every Read denial has an Edit twin" -- \
   deny_jq "[\$d[] | select(startswith(\"Read(\")) | \"Edit(\" + .[5:]] - \$d | $missing"
 expect 0 "none missing" "remote D1 migrations and remote --file runs are denied" -- \
   deny_jq "[\"Bash(wrangler d1 migrations apply:*)\", \"Bash(wrangler d1 execute *--remote*--file*)\", \"Bash(wrangler d1 execute *--file*--remote*)\"] - \$d | $missing"
+expect 0 "none missing" "the wrangler commands that delete or roll back live resources are denied (#101)" -- \
+  deny_jq "[\"delete\", \"rollback\", \"triggers deploy\", \"d1 delete\", \"d1 time-travel restore\", \"r2 bucket delete\", \"kv namespace delete\", \"queues delete\", \"pages project delete\"]
+    | map(\"Bash(wrangler \" + . + \":*)\") - \$d | $missing"
 expect 0 "none missing" "force-push is denied in every spelling, with the flag first or after the remote, and as +refspec" -- \
   deny_jq "[\"Bash(git push --force*)\", \"Bash(git push * --force*)\", \"Bash(git push -f*)\", \"Bash(git push * -f*)\", \"Bash(git push -uf*)\", \"Bash(git push * -uf*)\", \"Bash(git push * +*)\"] - \$d | $missing"
 expect 0 "^0$" "the old force-push rules (blind to --force-with-lease) are gone" -- \
@@ -216,6 +219,24 @@ wrangler d1 migrations apply DB --remote
 pnpm wrangler d1 migrations apply DB
 npx wrangler d1 execute DB --remote --file seed.sql
 pnpm wrangler d1 execute DB --file=seed.sql --remote
+wrangler delete
+npx wrangler delete my-worker
+wrangler rollback
+pnpm wrangler rollback abc123 --message undo
+wrangler triggers deploy
+npx wrangler triggers deploy --env production
+wrangler d1 delete db
+npx wrangler d1 delete db -y
+wrangler d1 time-travel restore db --timestamp 1
+pnpm exec wrangler d1 time-travel restore db --bookmark x
+wrangler r2 bucket delete b
+bunx wrangler r2 bucket delete b
+wrangler kv namespace delete --namespace-id x
+yarn wrangler kv namespace delete x
+wrangler queues delete q
+npx wrangler queues delete q
+wrangler pages project delete p
+npx wrangler pages project delete p --yes
 EOF
 while IFS= read -r c; do
   expect 1 "allowed" "allow: $c" -- bash_denied "$c"
@@ -239,6 +260,12 @@ npx wrangler secret put X
 wrangler dev
 wrangler deployments list
 npx wrangler d1 execute DB --local --file seed.sql
+wrangler d1 time-travel info db
+wrangler r2 bucket list
+wrangler r2 object delete b/key
+wrangler kv namespace list
+wrangler queues list
+wrangler versions upload
 npm run build
 pnpm install
 EOF
@@ -694,6 +721,26 @@ mkdir -p "$nojq"
 for t in "${sh_cmd%% *}" sed tr git cat; do ln -s "$(command -v "$t")" "$nojq/$t"; done
 expect 2 "blocked a force push" "without jq: a quoted force push is blocked" -- hook_on "$tmp/force.json" PATH="$nojq"
 expect 0 "" "without jq: a feature-branch push passes" -- hook_on "$tmp/feat.json" PATH="$nojq"
+# Input jq can't parse (a lone surrogate escape, #42) is read with sed, as without jq, not taken for an
+# empty command: the force push after it is still blocked.
+printf '%s\n' '{"tool_input":{"command":"echo \ud800 x; git push --force origin feat"},"cwd":"'"$grepo"'"}' >"$tmp/surrogate.json"
+printf '%s\n' '{"tool_input":{"command":"echo \ud800 x; git push origin feat"},"cwd":"'"$grepo"'"}' >"$tmp/surrogate-ok.json"
+expect 2 "blocked a force push" "jq can't parse the input: a force push after a lone surrogate is blocked" -- hook_on "$tmp/surrogate.json"
+expect 0 "" "jq can't parse the input: a feature-branch push after a lone surrogate passes" -- hook_on "$tmp/surrogate-ok.json"
+# A launcher that exports SHELLOPTS=errexit, with bash as sh (#42): a check that doesn't block still exits 0.
+if command -v bash >/dev/null 2>&1; then
+  guard_errexit() { jq -n --arg c "$2" --arg d "$1" '{tool_input: {command: $c}, cwd: $d}' | env SHELLOPTS=errexit bash "$hooks/git-guard.sh"; }
+  for c in "git reset --soft HEAD~1" "git reset --mixed" "git reset HEAD file.txt" "git clean --dry-run" "git push origin feat"; do
+    expect 0 "" "with SHELLOPTS=errexit under bash, guard allows: $c" -- guard_errexit "$grepo" "$c"
+  done
+  expect 2 "git reset --hard" "with SHELLOPTS=errexit under bash, guard still blocks git reset --hard" -- guard_errexit "$grepo" "git reset --hard"
+fi
+# A 1 MB command of many short segments finishes well inside the hook's 10 s timeout (#42: bash 3.2 copied
+# the whole command into every function call, so the time grew with size times segments).
+awk 'BEGIN { for (i = 0; i < 100000; i++) printf "echo ab; " }' >"$tmp/big.txt"
+jq -n --rawfile c "$tmp/big.txt" --arg d "$grepo" '{tool_input: {command: $c}, cwd: $d}' >"$tmp/big.json"
+timed() { s=$(date +%s); "$@" >/dev/null 2>&1; r=$?; e=$(($(date +%s) - s)); echo "exit $r in ${e}s"; [ "$r" -le 2 ] && [ "$e" -lt 8 ]; }
+expect 0 "exit 0" "git-guard.sh reads a 1 MB command in under 8 s" -- timed hook_on "$tmp/big.json"
 # The D1 guard (PreToolUse) denies remote D1 writes and remote --file runs; everything else passes (#18).
 d1guard=$root/plugins/setkernel/hooks/d1-guard.sh
 # hook <stdin-text>: feed the text to the guard on stdin.
@@ -765,6 +812,31 @@ allow_cmd 'wrangler d1 execute db --remote --command "select 1 -- just a read"'
 allow_cmd 'wrangler d1 list'
 allow_cmd 'wrangler d1 migrations apply db --local'
 allow_cmd 'git status'
+# The wrangler commands that delete or roll back a live resource are denied in any spelling a rule misses
+# too: wrangler flags before the subcommand, extra spaces, upper case, a line break (#101).
+lv='deletes or rolls back a live Cloudflare resource'
+for c in 'wrangler d1 delete db' 'npx wrangler d1 delete db -y' 'wrangler --config wrangler.toml d1 delete db' \
+  'wrangler d1  time-travel restore db --timestamp 1' 'pnpm exec wrangler d1 time-travel restore db --bookmark x' \
+  'wrangler delete' 'wrangler delete my-worker' 'npx wrangler -e production delete' 'wrangler rollback abc123' \
+  'wrangler triggers deploy' 'wrangler r2 bucket delete b' 'Wrangler R2 Bucket Delete b' 'wrangler kv namespace delete x' \
+  'wrangler queues delete q' 'wrangler pages project delete p' "cd app &&${nl}./node_modules/.bin/wrangler queues delete q"; do
+  expect 0 "$lv" "the guard denies: $c" -- hook "$(bash_in "$c")"
+done
+expect 0 "$lv" "the guard denies d1 delete in a malformed payload" -- hook 'not json: wrangler d1 delete db'
+expect 0 "$lv" "without jq: d1 time-travel restore is denied" -- hook_nojq "$(bash_in 'wrangler d1 time-travel restore db --timestamp 1')"
+allow_cmd 'wrangler d1 time-travel info db'
+allow_cmd 'wrangler r2 object delete b/key'
+allow_cmd 'wrangler r2 bucket list'
+allow_cmd 'wrangler kv key delete k --namespace-id x'
+allow_cmd 'wrangler versions deploy'
+allow_cmd 'wrangler deployments list'
+allow_cmd 'wrangler-tools delete x'
+# A 1 MB remote d1 execute read finishes well inside the hook's 10 s timeout (#42: the comment scan was
+# quadratic in BSD awk).
+awk 'BEGIN { printf "wrangler d1 execute db --remote --command \"select 1\"; "; for (i = 0; i < 50000; i++) printf "echo \"a -- b\" x; " }' >"$tmp/d1big.txt"
+jq -n --rawfile c "$tmp/d1big.txt" '{tool_name: "Bash", tool_input: {command: $c}}' >"$tmp/d1big.json"
+d1_file() { run_sh "$d1guard" <"$1"; }
+expect 0 "exit 0" "d1-guard.sh reads a 1 MB remote d1 execute in under 8 s" -- timed d1_file "$tmp/d1big.json"
 expect 0 '^$' "the guard allows a non-Bash tool" -- hook '{"tool_name":"Edit","tool_input":{"command":"wrangler d1 execute db --remote --command \"DROP TABLE t\""}}'
 expect 0 '^$' "the guard allows a payload with no command" -- hook '{"tool_name":"Bash","tool_input":{}}'
 expect 0 '^$' "the guard allows empty input" -- hook ''

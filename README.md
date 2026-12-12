@@ -36,12 +36,14 @@ In Claude Code the plugin's components are namespaced: `/setkernel:verify`, `set
    `managed/settings.json` only takes effect when Raghav pastes it into the org console.
 
 Hooks stay POSIX shell: the agent VMs have no Node. Org-wide denials go in `permissions.deny`; the
-git guard covers only the git commands a text rule can't pin down. The other hook, `hooks/d1-guard.sh`, denies remote `wrangler d1 execute` statements that write or change the schema, which permission rules can't match (SQL keywords are case-insensitive and spacing varies). Remote `--file` runs are denied in both places; `d1 migrations apply` is denied only by `permissions.deny`, which matches the `wrangler` and `npx wrangler` prefixes. Unlike the verify gate, the D1 guard has no env switch: once merged it applies to Bash on every seat with the plugin.
+git guard covers only the git commands a text rule can't pin down. The other hook, `hooks/d1-guard.sh`, denies remote `wrangler d1 execute` statements that write or change the schema, which permission rules can't match (SQL keywords are case-insensitive and spacing varies). Remote `--file` runs are denied in both places; `d1 migrations apply` is denied only by `permissions.deny`, which matches the `wrangler` and `npx wrangler` prefixes. The D1 guard also denies the wrangler commands that delete or roll back a live resource (`d1 delete`, `d1 time-travel restore` and the others in `permissions.deny`), including spellings a rule misses (`wrangler --config x d1 delete`). Unlike the verify gate, the D1 guard has no env switch: once merged it applies to Bash on every seat with the plugin.
 
 ## Guardrails, and their limits
 
-- **`permissions.deny`** in the managed settings: force-push, deploy and remote-D1 commands in the
-  forms people type (any runner: `npx`, `pnpm`, `yarn`, `bunx`), secret files at any depth with the
+- **`permissions.deny`** in the managed settings: force-push, deploy and remote-D1 commands, and the
+  wrangler commands that delete or roll back a live resource (`delete`, `rollback`, `triggers deploy`,
+  `d1 delete`, `d1 time-travel restore`, and `delete` for an R2 bucket, KV namespace, queue or Pages
+  project), in the forms people type (any runner: `npx`, `pnpm`, `yarn`, `bunx`), secret files at any depth with the
   example files left open, home-directory credentials, and edits to shell startup files.
 - **The git guard** (`plugins/setkernel/hooks/git-guard.sh`, `PreToolUse` on Bash) splits the
   command line and blocks a force push, a push to the default branch, deleting a remote branch,
