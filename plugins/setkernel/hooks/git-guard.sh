@@ -20,22 +20,24 @@
 # Without that variable it drops quotes and splits on shell operators, so a commit message that
 # holds `; git push -f` is blocked too. Exit 2 blocks the call and shows Claude the reason; exit 0
 # lets it through.
-# POSIX sh; reads the hook JSON with jq, or with sed where jq is missing.
+# POSIX sh; reads the hook JSON with jq, or with sed where jq is missing or can't parse it.
 set -f
 nl='
 '
 input=$(cat)
 
-if command -v jq >/dev/null 2>&1; then
-  cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null)
-  cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)
+# The value of a JSON string field, unescaped enough for the checks below.
+field() {
+  printf '%s' "$input" | tr '\n' ' ' |
+    sed -n -E 's/.*"'"$1"'"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)".*/\1/p' |
+    sed -e 's/\\n/; /g' -e 's/\\t/ /g' -e 's/\\"/"/g' -e 's/\\\\/\\/g'
+}
+# Input jq can't parse (a lone surrogate escape, #42) is read with sed too, not taken for an empty command.
+if command -v jq >/dev/null 2>&1 &&
+  cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null) &&
+  cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null); then
+  :
 else
-  # The value of a JSON string field, unescaped enough for the checks below.
-  field() {
-    printf '%s' "$input" | tr '\n' ' ' |
-      sed -n -E 's/.*"'"$1"'"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)".*/\1/p' |
-      sed -e 's/\\n/; /g' -e 's/\\t/ /g' -e 's/\\"/"/g' -e 's/\\\\/\\/g'
-  }
   cmd=$(field command)
   cwd=$(field cwd)
 fi
@@ -90,6 +92,9 @@ check_cmd() {
   segs=$(printf '%s\n' "$t" | tr -d "\"'\\\\" |
     sed -E 's/(^|[[:space:];&|(){}`])[0-9]+([<>])/\1\2/g' |
     tr ';&|(){}<>`' '\n\n\n\n\n\n\n\n\n\n')
+  # Drop the whole command from the positional parameters: bash 3.2 (macOS sh) copies them into every
+  # function call, which made a big command slow with the square of its size (#42).
+  set --
   IFS=$nl
   for seg in $segs; do
     IFS=' 	'

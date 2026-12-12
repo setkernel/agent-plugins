@@ -15,7 +15,11 @@
 # phrase. A `--` outside quotes (wrangler's own flags, `echo -- x`) is not SQL and is ignored.
 # Known gaps (a text match can't see them): indirection such as `--command "$SQL"` with SQL set in an
 # earlier command, or `$(echo ... | base64 -d)`; quoting the words (`wrangler 'd1' execute`); and any
-# write shape not listed below. Also not covered: `d1 delete` and `d1 time-travel restore`.
+# write shape not listed below.
+# It also denies the wrangler commands that delete or roll back a live resource (`d1 delete`,
+# `d1 time-travel restore`, `delete`, `rollback`, `triggers deploy`, and `delete` for an R2 bucket, KV
+# namespace, queue or Pages project; #101), wherever the words appear in the command line, so a
+# commit message that names one is denied too.
 input=$(cat)
 raw=0
 if command -v jq >/dev/null 2>&1; then
@@ -49,14 +53,24 @@ fi
 lines=$(printf '%s' "$cmd" | tr '\r\t' '  ' | tr 'A-Z' 'a-z')
 text=$(printf '%s' "$lines" | tr '\n\\' '  ')
 
-# Not a remote D1 statement: nothing to say.
-printf '%s' "$text" | grep -Eq 'wrangler.*[[:space:]]d1[[:space:]]+execute' || exit 0
-printf '%s' "$text" | grep -Eq -- '--remote' || exit 0
-
 deny() {
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$1"
   exit 0
 }
+
+# The wrangler commands that delete or roll back a live resource (#101; the subcommands of wrangler
+# 4.173.1), also with wrangler's own flags before them (`wrangler --config x d1 delete`). The managed
+# deny list holds them too, for the forms people type.
+s='[[:space:]]+'
+live="delete|rollback|triggers${s}deploy|d1${s}delete|d1${s}time-travel${s}restore|r2${s}bucket${s}delete"
+live="$live|kv${s}namespace${s}delete|queues${s}delete|pages${s}project${s}delete"
+printf '%s' "$text" |
+  grep -Eq -- "(^|[^a-z0-9_-])wrangler(${s}-[^[:space:]]+(${s}[^-[:space:]][^[:space:]]*)?)*${s}($live)([^a-z0-9_-]|\$)" &&
+  deny 'Blocked by the setkernel D1 guard: this wrangler command deletes or rolls back a live Cloudflare resource. Ask the owner to run it.'
+
+# Not a remote D1 statement: nothing to say.
+printf '%s' "$text" | grep -Eq 'wrangler.*[[:space:]]d1[[:space:]]+execute' || exit 0
+printf '%s' "$text" | grep -Eq -- '--remote' || exit 0
 
 # SQL comments: refuse rather than parse. `/*` anywhere; `--` inside a quoted string that a line
 # break follows (a backslash before the line break continues the command line, so it is not a break).
@@ -65,18 +79,27 @@ deny() {
 # a malformed payload is a known gap.
 printf '%s' "$text" | grep -Fq -- '/*' &&
   deny 'Blocked by the setkernel D1 guard: a remote wrangler d1 execute with a /* comment. Put the SQL on one line, without comments.'
+# The scan goes line by line, carrying the quote state, over each line split into characters once: a
+# substr() per character of the whole text was quadratic in BSD awk (#42).
 printf '%s\n' "$lines" | awk -v raw="$raw" -v flags='^(remote|local|no-remote|command|json|config|env|yes|persist-to)([^a-z-]|$)' '
-  { all = all $0 "\n" }
-  END {
-    q = raw ? "raw" : ""; dash = 0; n = length(all)
+  BEGIN { q = raw ? "raw" : ""; dash = 0 }
+  {
+    # Outside quotes, a line without a quote character leaves the state as it is.
+    if (q == "" && index($0, "\047") == 0 && index($0, "\"") == 0) next
+    n = split($0, ch, ""); esc = 0
     for (i = 1; i <= n; i++) {
-      c = substr(all, i, 1)
-      if (c == "\\" && q != "raw" && q != "\047") { i++; continue }
-      if (c == "\n") { if (q != "" && dash) exit 1; dash = 0; continue }
+      c = ch[i]
+      if (c == "\\" && q != "raw" && q != "\047") { if (i == n) esc = 1; i++; continue }
       if (q == "") { if (c == "\047" || c == "\"") q = c; continue }
       if (c == q) { q = ""; dash = 0; continue }
-      if (c == "-" && substr(all, i + 1, 1) == "-" && !(raw && substr(all, i + 2, 20) ~ flags)) dash = 1
+      if (c == "-" && ch[i + 1] == "-") {
+        f = ""
+        if (raw) for (k = i + 2; k <= n && k < i + 22; k++) f = f ch[k]
+        if (!(raw && f ~ flags)) dash = 1
+      }
     }
+    # The line break, unless a backslash escaped it (then the command line goes on).
+    if (!esc) { if (q != "" && dash) exit 1; dash = 0 }
   }' ||
   deny 'Blocked by the setkernel D1 guard: a remote wrangler d1 execute spread over lines with a -- comment. Put the SQL on one line, without comments.'
 
