@@ -159,7 +159,7 @@ expect 0 "none missing" "every wrangler denial covers any runner (npx, pnpm, yar
 expect 0 "none missing" ".dev.vars.* is denied and the example files are carved out" -- \
   deny_jq "[\"Read(**/.dev.vars.*)\", \"Read(!.env.example)\", \"Read(!.dev.vars.example)\"] - \$d | $missing"
 expect 0 "none missing" "home-directory credentials are denied, and shell startup files closed to edits" -- \
-  deny_jq "[\"~/.ssh/**\", \"~/.config/sk-agent/**\", \"~/.claude/.credentials.json\", \"~/.git-credentials\", \"~/.npmrc\", \"~/.docker/config.json\"]
+  deny_jq "[\"~/.ssh/**\", \"~/.config/sk-agent/**\", \"~/.config/setkernel-lead/**\", \"~/.config/ops-alert/**\", \"~/.config/estate-snapshot/**\", \"~/.claude/.credentials.json\", \"~/.git-credentials\", \"~/.npmrc\", \"~/.docker/config.json\"]
     | map(\"Read(\" + . + \")\") + [\"Edit(~/.bashrc)\", \"Edit(~/.zshrc)\", \"Edit(~/.profile)\"] - \$d | $missing"
 
 # Bash deny rules, matched the way Claude Code reads them (permissions doc, "Wildcard patterns"):
@@ -301,7 +301,7 @@ expect 0 "carve-outs last" "each carve-out follows the denials it opens" -- \
 # A static check: the prompt names the triggers and pointers, the bad fixture hits a trigger, the good one hits none.
 reviewer=$root/plugins/setkernel/agents/reviewer.md
 for marker in 'create an API token' 'paste a value into Infisical' 'dashboard → API Tokens' 'Credentials for a repo' \
-  'scripts/infisical-repo-projects.py' 'scripts/infisical-put.py' 'stacks/services/api_tokens.tf' 'gh pr view'; do
+  'infisical/admin/infisical-repo-projects.py' 'infisical/admin/infisical-put.py' 'stacks/services/api_tokens.tf' 'gh pr view'; do
   expect 0 "$marker" "the reviewer prompt names $marker" -- cat "$reviewer"
 done
 expect 0 "gh pr view" "review-blockers passes the PR body to the reviewer" -- cat "$root/plugins/setkernel/skills/review-blockers/SKILL.md"
