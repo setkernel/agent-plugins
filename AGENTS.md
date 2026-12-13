@@ -41,9 +41,8 @@ the Claude org console. No secrets or Infisical values are involved.
 - `managed/settings.base.json`: hand-edited part of the managed settings (`permissions.deny`,
   marketplace, enabled plugin).
 - `bin/generate`: builds the generated files below from those sources.
-- `bin/dependabot-policy`: writes the version holds into a repo's `dependabot.yml`.
 - `tests/run.sh`: tests for the generator, the session hook, the verify gate, the D1 guard, the
-  request-review helper and `bin/dependabot-policy`.
+  request-review helper.
 
 ## Traps and don't-touch
 - Generated, never edit by hand: `managed/settings.json` and `plugins/setkernel/policy/holds.md`.

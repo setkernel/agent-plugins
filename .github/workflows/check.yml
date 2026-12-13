@@ -1,4 +1,4 @@
-# CI for the org plugin: generator, hook and dependabot-policy tests, generated-file drift, ShellCheck.
+# CI for the org plugin: generator and hook tests, generated-file drift, ShellCheck.
 name: check
 
 on:
@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Tests (generator, session hook, dependabot-policy)
+      - name: Tests (generator, session hook)
         run: bash tests/run.sh
       - name: Generated files are current
         run: bin/generate --check

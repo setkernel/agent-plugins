@@ -19,8 +19,7 @@ from `main`; every merge needs Raghav's code-owner approval.
 | `bin/generate` | The generator (POSIX sh + `jq`). |
 | `policy/versions.json` | **The one source of the org version holds** (TypeScript, PHPCS, …). |
 | `plugins/setkernel/policy/holds.md` | Generated. The holds as text; the plugin's SessionStart hook prints it into every Claude session. |
-| `bin/dependabot-policy` | Writes the holds into a repo's `.github/dependabot.yml` (`--check` for drift; `crosses` tells whether a version crosses a hold). Python 3, standard library only. |
-| `tests/run.sh` | Tests for the generator, the session hook, the verify gate, the D1 guard, the settings-change audit, the request-review skill and `bin/dependabot-policy`. |
+| `tests/run.sh` | Tests for the generator, the session hook, the verify gate, the D1 guard, the settings-change audit and the request-review skill. |
 
 In Claude Code the plugin's components are namespaced: `/setkernel:verify`, `setkernel:reviewer`.
 
@@ -130,33 +129,15 @@ triage access and push through the broker.
 ## Version holds
 
 Some versions are held back org-wide until Raghav has tested the next one: PHPCS stays on 3.x for
-WPCS. (The Node 24 hold was lifted on 2026-11-24, #85, and the TypeScript 6.0 hold on 2026-12-11:
-every repo moves to TypeScript 7.) Each hold in `policy/versions.json` says what is held, why
-(with evidence), what lifts it, and the Dependabot `ignore` entries per ecosystem. Repo-specific pins
-(for example an Expo-pinned set) stay in that repo's own config. Plan: setkernel/hq#87.
+WPCS. Each hold in `policy/versions.json` says what is held, why (with evidence) and what lifts it.
+Repo-specific pins (for example an Expo-pinned set) stay in that repo's own config. There is no
+Dependabot (2026-12-11, setkernel/hq#2440): a dependency is raised on purpose, in one PR, never past a hold.
 
-How a hold reaches everyone:
-- **Agents**: `bin/generate` renders `plugins/setkernel/policy/holds.md`, which the SessionStart
-  hook prints into every session. The plugin auto-updates from `main`, so a merged change shows up
-  in the next session with nothing to paste. The org rules carry a short "Version holds" section.
-- **Dependabot**, which can't read a shared file: `bin/dependabot-policy` writes a marked block at
-  the top of each `updates` entry's `ignore:` list, keeping the repo's own entries below it. hq's
-  `version-policy` workflow finds repos whose block is missing or stale and opens an `agent-ready`
-  issue in each, listing open Dependabot PRs that cross a hold so the agent closes them.
+`bin/generate` renders `plugins/setkernel/policy/holds.md`, which the SessionStart hook prints into
+every session. The plugin auto-updates from `main`, so a merged change shows up in the next session.
 
-Add, change or lift a hold:
-1. Raghav tests the new version (or the reason for a new hold is verified).
-2. Edit `policy/versions.json`, run `bin/generate` and `tests/run.sh`, open a PR; Raghav merges.
-3. Sessions show the new holds; the next `version-policy` run opens issues to update every
-   `dependabot.yml`. After a lift, Dependabot opens the upgrade PRs and agents make them pass.
-
-Apply to a repository by hand:
-
-```sh
-python3 bin/dependabot-policy --check /path/to/repo   # exit 1 and a diff when stale
-python3 bin/dependabot-policy /path/to/repo           # write it
-python3 bin/dependabot-policy crosses composer squizlabs/php_codesniffer 4.0.4   # prints phpcs-3, exit 0
-```
+Add, change or lift a hold: Raghav tests the new version (or the reason for a new hold is verified);
+edit `policy/versions.json`, run `bin/generate` and `tests/run.sh`, open a PR; Raghav merges.
 
 ## The verify gate (Stop hook)
 
