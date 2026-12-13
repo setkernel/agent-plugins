@@ -109,8 +109,8 @@ unlisted_repos() {
 expect 0 "^none unlisted$" "the org rules name no setkernel repo outside the allowed list" -- unlisted_repos "$root/rules"
 printf 'Apps: setkernel/Example-App, https://github.com/setkernel/hq, setkernel/<repo>#N, lyra-setkernel.\n' >>"$tmp/copy/rules/org-rules.md"
 expect 1 "^unlisted: setkernel/example-app$" "a repo name outside the allowed list is caught" -- unlisted_repos "$tmp/copy/rules"
-# The committed org rules carry the v6 gate rule: two seat approvals, owner paths need Raghav (setkernel/hq#1247 D3).
-for marker in 'only the gate Worker merges' 'two seats other than the author approved its head' \
+# The committed org rules carry the gate rule: one seat approval, two on an owner path, Raghav's on owner-review paths (decision 0012).
+for marker in 'only the gate Worker merges' 'a seat other than the author approved its head' \
   "An owner-path PR (the gate's list" "also needs Raghav's approving review" 'Never review or merge your own work' \
   'counts as a seat reviewer' 'workers/gate/README.md'; do
   expect 0 "$marker" "claudeMd's Changes names $marker" -- jq -r .claudeMd "$root/managed/settings.json"
