@@ -1144,9 +1144,9 @@ case "\$*" in
     # with a GraphQL reply on file, apply the script's own --jq to it, as gh does
     if [ -f "$rs/graphql.json" ]; then while [ "\$1" != --jq ]; do shift; done; jq -r "\$2" "$rs/graphql.json"; exit; fi
     cat "$rs/stale" 2>/dev/null; [ ! -f "$rs/nostale" ] || { echo "gh: Something went wrong (HTTP 502)" >&2; exit 1; } ;;
-  *" search/issues "*) l=\${*##*review-requested:}; l=\${l%% *}; cat "$rs/load-\$l" 2>/dev/null || echo 0 ;;
+  *" search/issues "*) q="\$*"; l=\${q##*review-requested:}; l=\${l%% *}; cat "$rs/load-\$l" 2>/dev/null || echo 0 ;;
   *"POST repos/example/app/pulls/1/requested_reviewers -f reviewers[]="*)
-    l=\${*##*=}
+    q="\$*"; l=\${q##*=}   # one string first: bash, unlike dash, strips each argument of \$*
     grep -qx "\$l" "$rs/refuse" 2>/dev/null && { echo "gh: Reviews may only be requested from collaborators (HTTP 422)" >&2; exit 1; }
     if grep -qx "\$l" "$rs/drop" 2>/dev/null && ! grep -qx "\$l" "$rs/dropped" 2>/dev/null; then echo "\$l" >>"$rs/dropped"; else echo "\$l" >>"$rs/requested"; fi ;;
   "api -X POST repos/example/app/issues/1/labels -f labels[]=agent-review") ;;
