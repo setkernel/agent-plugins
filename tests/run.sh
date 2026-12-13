@@ -111,7 +111,7 @@ printf 'Apps: setkernel/Example-App, https://github.com/setkernel/hq, setkernel/
 expect 1 "^unlisted: setkernel/example-app$" "a repo name outside the allowed list is caught" -- unlisted_repos "$tmp/copy/rules"
 # The committed org rules carry the gate rule: one seat approval, two on an owner path, Raghav's on owner-review paths (decision 0012).
 for marker in 'only the gate Worker merges' 'a seat other than the author approved its head' \
-  "An owner-path PR (the gate's list" "also needs Raghav's approving review" 'Never review or merge your own work' \
+  'an owner-path PR needs two such seats' 'workers/gate/src/rule.ts' "also needs Raghav's approving review" 'Never review or merge your own work' \
   'counts as a seat reviewer' 'workers/gate/README.md'; do
   expect 0 "$marker" "claudeMd's Changes names $marker" -- jq -r .claudeMd "$root/managed/settings.json"
 done
