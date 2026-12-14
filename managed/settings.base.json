@@ -140,10 +140,26 @@
         "ref": "main"
       },
       "autoUpdate": true
+    },
+    "svelte": {
+      "source": {
+        "source": "github",
+        "repo": "sveltejs/ai-tools"
+      },
+      "autoUpdate": true
+    },
+    "better-auth-agent-skills": {
+      "source": {
+        "source": "github",
+        "repo": "better-auth/skills"
+      },
+      "autoUpdate": true
     }
   },
   "enabledPlugins": {
-    "setkernel@setkernel": true
+    "setkernel@setkernel": true,
+    "svelte@svelte": true,
+    "auth-skills@better-auth-agent-skills": true
   },
   "forceRemoteSettingsRefresh": true,
   "autoUpdatesChannel": "latest",

@@ -36,10 +36,13 @@ the Claude org console. No secrets or Infisical values are involved.
   `request-review` with its POSIX-sh helper), `agents/` (`explorer`, `reviewer`), `hooks/` (POSIX
   sh: the `SessionStart` context hook, `git-guard.sh`, the `PreToolUse` git guard, `d1-guard.sh`,
   the always-on `PreToolUse` D1 guard, and the opt-in `Stop` verify gate).
+- `plugins/setkernel/.mcp.json`: vendor-hosted docs MCP servers only (Better Auth, Cloudflare Docs), no account, no
+  write access (#116). On the VMs `strictPluginOnlyCustomization` loads MCP servers only from plugins, so a repo's
+  `.mcp.json` doesn't reach them: an org-wide server belongs here.
 - `.claude-plugin/marketplace.json`: the `setkernel` marketplace; lists the one plugin.
 - `rules/org-rules.md`: the one source of the org rules (becomes `claudeMd` in managed settings).
 - `managed/settings.base.json`: hand-edited part of the managed settings (`permissions.deny`,
-  marketplace, enabled plugin).
+  marketplaces, enabled plugins: ours plus the vendors' own Svelte and Better Auth plugins, first-party only).
 - `bin/generate`: builds the generated files below from those sources.
 - `tests/run.sh`: tests for the generator, the session hook, the verify gate, the D1 guard, the
   request-review helper.
