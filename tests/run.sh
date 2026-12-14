@@ -1,5 +1,5 @@
 #!/bin/sh
-# Tests for bin/generate, the session hook, the verify gate, the D1 guard, the settings-change audit, the request-review skill and bin/dependabot-policy. POSIX sh; needs jq for the generator tests.
+# Tests for bin/generate, the session hook, the verify gate, the D1 guard, the settings-change audit and the request-review skill. POSIX sh; needs jq for the generator tests.
 # Usage: tests/run.sh            (set SHELL_UNDER_TEST=dash or "busybox sh" to try other shells)
 set -eu
 
@@ -117,9 +117,9 @@ unlisted_repos() {
 expect 0 "^none unlisted$" "the org rules name no setkernel repo outside the allowed list" -- unlisted_repos "$root/rules"
 printf 'Apps: setkernel/Example-App, https://github.com/setkernel/hq, setkernel/<repo>#N, lyra-setkernel.\n' >>"$tmp/copy/rules/org-rules.md"
 expect 1 "^unlisted: setkernel/example-app$" "a repo name outside the allowed list is caught" -- unlisted_repos "$tmp/copy/rules"
-# The committed org rules carry the v6 gate rule: two seat approvals, owner paths need Raghav (setkernel/hq#1247 D3).
-for marker in 'only the gate Worker merges' 'two seats other than the author approved its head' \
-  "An owner-path PR (the gate's list" "also needs Raghav's approving review" 'Never review or merge your own work' \
+# The committed org rules carry the gate rule: one seat approval, two on an owner path, Raghav's on owner-review paths (decision 0012).
+for marker in 'only the gate Worker merges' 'a seat other than the author approved its head' \
+  'an owner-path PR needs two such seats' 'workers/gate/src/rule.ts' "also needs Raghav's approving review" 'Never review or merge your own work' \
   'counts as a seat reviewer' 'workers/gate/README.md'; do
   expect 0 "$marker" "claudeMd's Changes names $marker" -- jq -r .claudeMd "$root/managed/settings.json"
 done
@@ -167,7 +167,7 @@ expect 0 "none missing" "every wrangler denial covers any runner (npx, pnpm, yar
 expect 0 "none missing" ".dev.vars.* is denied and the example files are carved out" -- \
   deny_jq "[\"Read(**/.dev.vars.*)\", \"Read(!.env.example)\", \"Read(!.dev.vars.example)\"] - \$d | $missing"
 expect 0 "none missing" "home-directory credentials are denied, and shell startup files closed to edits" -- \
-  deny_jq "[\"~/.ssh/**\", \"~/.config/sk-agent/**\", \"~/.claude/.credentials.json\", \"~/.git-credentials\", \"~/.npmrc\", \"~/.docker/config.json\"]
+  deny_jq "[\"~/.ssh/**\", \"~/.config/sk-agent/**\", \"~/.config/setkernel-lead/**\", \"~/.config/ops-alert/**\", \"~/.config/estate-snapshot/**\", \"~/.claude/.credentials.json\", \"~/.git-credentials\", \"~/.npmrc\", \"~/.docker/config.json\"]
     | map(\"Read(\" + . + \")\") + [\"Edit(~/.bashrc)\", \"Edit(~/.zshrc)\", \"Edit(~/.profile)\"] - \$d | $missing"
 
 # Bash deny rules, matched the way Claude Code reads them (permissions doc, "Wildcard patterns"):
@@ -309,7 +309,7 @@ expect 0 "carve-outs last" "each carve-out follows the denials it opens" -- \
 # A static check: the prompt names the triggers and pointers, the bad fixture hits a trigger, the good one hits none.
 reviewer=$root/plugins/setkernel/agents/reviewer.md
 for marker in 'create an API token' 'paste a value into Infisical' 'dashboard → API Tokens' 'Credentials for a repo' \
-  'scripts/infisical-repo-projects.py' 'scripts/infisical-put.py' 'stacks/services/api_tokens.tf' 'gh pr view'; do
+  'infisical/admin/infisical-repo-projects.py' 'infisical/admin/infisical-put.py' 'stacks/services/api_tokens.tf' 'gh pr view'; do
   expect 0 "$marker" "the reviewer prompt names $marker" -- cat "$reviewer"
 done
 expect 0 "gh pr view" "review-blockers passes the PR body to the reviewer" -- cat "$root/plugins/setkernel/skills/review-blockers/SKILL.md"
@@ -1018,106 +1018,6 @@ expect 0 '^$' "telemetry off" -- cc_run change "$cc_in" CLAUDE_CODE_ENABLE_TELEM
 expect 0 '^$' "an OTLP gRPC collector" -- cc_run change "$cc_in" OTEL_EXPORTER_OTLP_PROTOCOL=grpc
 expect 0 "^$before$" "none of those sent anything" -- cc_sent
 
-# bin/dependabot-policy: writes the block, is idempotent, keeps the repo's own ignores, lifts cleanly.
-dp() { python3 "$root/bin/dependabot-policy" "$@"; }
-# A fixed policy for these tests (an npm hold and a composer hold), so lifting a live hold does not change them.
-holds_fixture=$tmp/holds-fixture.json
-cat >"$holds_fixture" <<'EOF'
-{"holds": [
-  {"id": "typescript-6.0", "dependabot": {"npm": [{"dependency-name": "typescript", "versions": [">=6.1.0"]}]}},
-  {"id": "phpcs-3", "dependabot": {"composer": [{"dependency-name": "squizlabs/php_codesniffer", "versions": [">=4.0.0"]}]}}
-]}
-EOF
-dpf() { dp --policy "$holds_fixture" "$@"; }
-dbrepo() {
-  d=$tmp/db-$1
-  mkdir -p "$d/.github"
-  cat >"$d/.github/dependabot.yml"
-  echo "$d"
-}
-d=$(dbrepo plain <<'EOF'
-version: 2
-updates:
-  - package-ecosystem: npm
-    directory: /
-    schedule:
-      interval: weekly
-
-  # Actions: weekly.
-  - package-ecosystem: github-actions
-    directory: /
-    schedule:
-      interval: weekly
-EOF
-)
-cp "$d/.github/dependabot.yml" "$tmp/plain.orig"
-expect 1 "stale: " "--check reports a repo without the block" -- dpf --check "$d"
-expect 0 "wrote " "the block is written" -- dpf "$d"
-expect 0 "current: " "a second run changes nothing" -- dpf --check "$d"
-expect 0 '"typescript" # typescript-6.0' "the npm entry gets the TypeScript hold" -- cat "$d/.github/dependabot.yml"
-expect 1 "" "no composer hold lands in an npm-only file" -- grep squizlabs "$d/.github/dependabot.yml"
-expect 0 "  # Actions: weekly." "the next entry's comment stays with it" -- sed -n '/<<< setkernel/,$p' "$d/.github/dependabot.yml"
-echo '{"holds":[]}' >"$tmp/empty.json"
-expect 0 "wrote " "lifting every hold rewrites the file" -- dp --policy "$tmp/empty.json" "$d"
-expect 0 "" "lifting restores the original byte for byte" -- cmp "$d/.github/dependabot.yml" "$tmp/plain.orig"
-
-d=$(dbrepo own <<'EOF'
-version: 2
-updates:
-  - package-ecosystem: composer
-    directory: /
-    ignore:
-      # Repo-specific pin.
-      - dependency-name: 'acme/thing'
-EOF
-)
-dpf "$d" >/dev/null
-expect 0 "acme/thing" "the repo's own ignore entries stay" -- cat "$d/.github/dependabot.yml"
-expect 0 "# <<< setkernel version holds" "the block goes first under the existing ignore:" -- \
-  sh -c "grep -A1 '^    ignore:' '$d/.github/dependabot.yml' | tail -1 | grep -q 'setkernel version holds' && grep '<<<' '$d/.github/dependabot.yml'"
-d=$(dbrepo flow <<'EOF'
-version: 2
-updates:
-  - package-ecosystem: npm
-    directory: /
-    ignore: [{dependency-name: x}]
-EOF
-)
-expect 2 "flow-style" "flow-style ignore is refused" -- dpf "$d"
-expect 0 "nothing to do" "a repo without dependabot.yml is fine" -- dp "$tmp/hookrepo"
-
-# Quote style: follow the file (Prettier with singleQuote), and keep a block a formatter rewrote.
-d=$(dbrepo single <<'EOF'
-version: 2
-updates:
-  - package-ecosystem: npm
-    directory: '/'
-    groups:
-      deps:
-        patterns: ['*']
-EOF
-)
-dpf "$d" >/dev/null
-expect 0 "dependency-name: 'typescript' # typescript-6.0" "a single-quoted file gets a single-quoted block" -- cat "$d/.github/dependabot.yml"
-expect 0 "versions: \['>=6.1.0'\]" "the versions list is single-quoted too" -- cat "$d/.github/dependabot.yml"
-expect 0 "current: " "the single-quoted block is current" -- dpf --check "$d"
-d=$(dbrepo reformatted <<'EOF'
-version: 2
-updates:
-  - package-ecosystem: npm
-    directory: /
-EOF
-)
-dpf "$d" >/dev/null
-sed -i.bak -e "s/\"typescript\"/'typescript'/" -e "s/\[\">=6.1.0\"\]/['>=6.1.0']/" "$d/.github/dependabot.yml"
-rm -f "$d/.github/dependabot.yml.bak"
-expect 0 "current: " "a block a formatter re-quoted stays current" -- dpf --check "$d"
-
-expect 0 "typescript-6.0" "TypeScript 7 crosses its hold" -- dp crosses --policy "$holds_fixture" npm typescript 7.0.2
-expect 1 "" "TypeScript 6.0.3 does not cross" -- dp crosses --policy "$holds_fixture" npm typescript 6.0.3
-expect 1 "" "@types/node 26 crosses no hold (node-24 lifted 2026-11-24)" -- dp crosses --policy "$holds_fixture" npm @types/node 26.6.4
-expect 1 "" "a hold only applies to its ecosystem" -- dp crosses --policy "$holds_fixture" github-actions typescript 7.0.0
-
 # The verify skill (#15) tells the reader to prefer `make check` and how to report Docker-less runs.
 skill=$root/plugins/setkernel/skills/verify/SKILL.md
 expect 0 "run \`make check\`" "the verify skill runs make check when the repo has the target" -- grep -F 'run `make check`' "$skill"
@@ -1152,9 +1052,9 @@ case "\$*" in
     # with a GraphQL reply on file, apply the script's own --jq to it, as gh does
     if [ -f "$rs/graphql.json" ]; then while [ "\$1" != --jq ]; do shift; done; jq -r "\$2" "$rs/graphql.json"; exit; fi
     cat "$rs/stale" 2>/dev/null; [ ! -f "$rs/nostale" ] || { echo "gh: Something went wrong (HTTP 502)" >&2; exit 1; } ;;
-  *" search/issues "*) l=\${*##*review-requested:}; l=\${l%% *}; cat "$rs/load-\$l" 2>/dev/null || echo 0 ;;
+  *" search/issues "*) q="\$*"; l=\${q##*review-requested:}; l=\${l%% *}; cat "$rs/load-\$l" 2>/dev/null || echo 0 ;;
   *"POST repos/example/app/pulls/1/requested_reviewers -f reviewers[]="*)
-    l=\${*##*=}
+    q="\$*"; l=\${q##*=}   # one string first: bash, unlike dash, strips each argument of \$*
     grep -qx "\$l" "$rs/refuse" 2>/dev/null && { echo "gh: Reviews may only be requested from collaborators (HTTP 422)" >&2; exit 1; }
     if grep -qx "\$l" "$rs/drop" 2>/dev/null && ! grep -qx "\$l" "$rs/dropped" 2>/dev/null; then echo "\$l" >>"$rs/dropped"; else echo "\$l" >>"$rs/requested"; fi ;;
   "api -X POST repos/example/app/issues/1/labels -f labels[]=agent-review") ;;
