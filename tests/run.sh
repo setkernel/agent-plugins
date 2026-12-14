@@ -1123,7 +1123,7 @@ rr_pr open false '' && echo true >"$rs/runs-zz-b"
 expect 0 "skipping zz-b: their last two assign runs failed" "a seat whose last two assign runs failed is skipped and named" -- rr_run
 expect 0 "^zz-c zz-a $" "so the next two seats are requested" -- sh -c "tr '\n' ' ' <'$rs/requested'"
 rr_pr open false '' && echo true | tee "$rs/runs-zz-a" "$rs/runs-zz-b" >"$rs/runs-zz-c"
-expect 1 "only 0 of 2 seats .*Asked: nobody. Failed: none. Skipped \(last two assign runs failed\):" "every candidate skipped: exit 1 with the reason" -- rr_run
+expect 1 "only 0 of 2 seats .*Asked: nobody. Failed: none. Skipped .last two assign runs failed.:" "every candidate skipped: exit 1 with the reason" -- rr_run
 expect 0 "^0$" "and no review is requested" -- posts pulls/1/requested_reviewers
 expect 0 "^0$" "and no label is added" -- posts issues/1/labels
 
