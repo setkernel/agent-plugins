@@ -1044,6 +1044,7 @@ case "\$*" in
     # with a GraphQL reply on file, apply the script's own --jq to it, as gh does
     if [ -f "$rs/graphql.json" ]; then while [ "\$1" != --jq ]; do shift; done; jq -r "\$2" "$rs/graphql.json"; exit; fi
     cat "$rs/stale" 2>/dev/null; [ ! -f "$rs/nostale" ] || { echo "gh: Something went wrong (HTTP 502)" >&2; exit 1; } ;;
+  *"actions/workflows/assign.yml/runs"*) q="\$*"; l=\${q##*actor=}; l=\${l%% *}; cat "$rs/runs-\$l" 2>/dev/null || echo false ;;
   *" search/issues "*) q="\$*"; l=\${q##*review-requested:}; l=\${l%% *}; cat "$rs/load-\$l" 2>/dev/null || echo 0 ;;
   *"POST repos/example/app/pulls/1/requested_reviewers -f reviewers[]="*)
     q="\$*"; l=\${q##*=}   # one string first: bash, unlike dash, strips each argument of \$*
@@ -1116,6 +1117,15 @@ rr_pr open false '' && printf '%s\n' zz-a zz-b >"$rs/refuse"
 expect 1 "only 1 of 2 seats on https://github.com/example/app/pull/1; no agent-review label added. Asked: zz-b zz-c zz-a. Failed: zz-b zz-a." \
   "with fewer than two seats it exits 1 and says who was asked and who failed" -- rr_run
 expect 0 "^0$" "and adds no label" -- posts issues/1/labels
+
+# A seat whose last two assign runs failed is skipped and named (#96).
+rr_pr open false '' && echo true >"$rs/runs-zz-b"
+expect 0 "skipping zz-b: their last two assign runs failed" "a seat whose last two assign runs failed is skipped and named" -- rr_run
+expect 0 "^zz-c zz-a $" "so the next two seats are requested" -- sh -c "tr '\n' ' ' <'$rs/requested'"
+rr_pr open false '' && echo true | tee "$rs/runs-zz-a" "$rs/runs-zz-b" >"$rs/runs-zz-c"
+expect 1 "only 0 of 2 seats .*Asked: nobody. Failed: none. Skipped \(last two assign runs failed\):" "every candidate skipped: exit 1 with the reason" -- rr_run
+expect 0 "^0$" "and no review is requested" -- posts pulls/1/requested_reviewers
+expect 0 "^0$" "and no label is added" -- posts issues/1/labels
 
 # After a push (#82): a seat whose change request stands on an older commit is asked again first.
 rr_pr open false '' && echo zz-a >"$rs/stale"

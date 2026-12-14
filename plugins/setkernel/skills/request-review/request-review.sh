@@ -9,7 +9,9 @@
 # Candidates: the members of team seats, minus the PR author, the caller and Raghav, least busy first
 # (open review requests in the org), random among ties. One REST call per login; a refused login is
 # skipped; a login GitHub dropped (read back after each call) is asked once more. A seat is a team
-# member other than Raghav or the author who is a requested reviewer. With two seats on the PR the
+# member other than Raghav or the author who is a requested reviewer. A candidate whose last two
+# completed assign runs (setkernel/hq assign.yml) both failed is skipped and named (#96): a broken
+# seat, say an expired login, looks idle and would be asked again and again. With two seats on the PR the
 # label goes on and it exits 0; a re-run asks nobody new. Fewer than two after every candidate: no
 # label, exit 1. It never approves, merges, comments or edits the PR body. POSIX sh, gh and jq only.
 #
@@ -71,7 +73,14 @@ count() { printf '%s' "$1" | grep -c .; }
 now=$(requested) || die "cannot read the requested reviewers of $url"
 have=$(seats "$now")
 
-asked='' failed=''
+asked='' failed='' skipped=''
+# broken <login>: true when the seat's last two completed assign runs both failed. A read that
+# fails or shows fewer runs counts as working: the check never blocks a seat on a guess.
+broken() {
+  r=$(gh api -X GET "repos/$org/hq/actions/workflows/assign.yml/runs" -f actor="$1" -f status=completed -f per_page=2 \
+    --jq '[.workflow_runs[].conclusion] | length == 2 and all(. == "failure")' 2>/dev/null) || return 1
+  [ "$r" = true ]
+}
 # ask <login>: one REST call; a login GitHub dropped is asked once more. Updates now, have, asked, failed.
 ask() {
   asked="$asked $1"
@@ -117,12 +126,17 @@ if [ "$(count "$have")" -lt "$want" ]; then
     done | awk 'BEGIN { srand() } { print $1, rand(), $2 }' | sort -k1,1n -k2,2n | cut -d' ' -f3)
   for login in $order; do
     [ "$(count "$have")" -ge "$want" ] && break
+    if broken "$login"; then
+      echo "request-review: skipping $login: their last two assign runs failed." >&2
+      skipped="$skipped $login"
+      continue
+    fi
     ask "$login"
   done
 fi
 
 if [ "$(count "$have")" -lt "$want" ]; then
-  die "only $(count "$have") of $want seats on $url; no $label label added. Asked:${asked:- nobody}. Failed:${failed:- none}."
+  die "only $(count "$have") of $want seats on $url; no $label label added. Asked:${asked:- nobody}. Failed:${failed:- none}. Skipped (last two assign runs failed):${skipped:- none}."
 fi
 # Label last, once the reviewers are on.
 if ! printf '%s' "$pr" | jq -e --arg l "$label" '[.labels[].name] | index($l)' >/dev/null; then
