@@ -6,5 +6,7 @@
 # outside the sandbox, so it only reads the transcript for the check the run made inside it.
 # Fails open: no node, or anything unexpected, lets the run stop.
 [ -n "${SETKERNEL_CHECK_EVIDENCE:-}" ] || exit 0
-command -v node >/dev/null 2>&1 || exit 0
-exec node "$(dirname "$0")/check-evidence.mjs" "$SETKERNEL_CHECK_EVIDENCE"
+# SETKERNEL_CHECK_NODE: the node to run it with (hq passes the one its run uses); else node on PATH.
+node=${SETKERNEL_CHECK_NODE:-node}
+command -v "$node" >/dev/null 2>&1 || exit 0
+exec "$node" "$(dirname "$0")/check-evidence.mjs" "$SETKERNEL_CHECK_EVIDENCE"

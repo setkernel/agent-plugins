@@ -1176,6 +1176,7 @@ ev=$root/plugins/setkernel/hooks/check-evidence.sh
 ev_use() { printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"%s","name":"%s","input":{"command":"%s","file_path":"a"}}]}}\n' "$1" "$2" "${3:-}"; }
 ev_res() { printf '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"%s","is_error":%s,"content":"out"}]}}\n' "$1" "${2:-false}"; }
 # ev_stop: run the hook on $tmp/ev.jsonl as Claude Code does, the count in $tmp/ev-tries
+ev_stop_with() { printf '{"session_id":"s1","transcript_path":"%s"}' "$tmp/ev.jsonl" | env SETKERNEL_CHECK_EVIDENCE="$tmp/ev-tries" SETKERNEL_CHECK_NODE="$1" $sh_cmd "$ev"; }
 ev_stop() { printf '{"session_id":"s1","transcript_path":"%s"}' "$tmp/ev.jsonl" | env SETKERNEL_CHECK_EVIDENCE="$tmp/ev-tries" $sh_cmd "$ev"; }
 if command -v node >/dev/null 2>&1; then
   expect 0 "hooks/check-evidence.sh" "hooks.json runs check-evidence on Stop" -- jq -r '[.hooks.Stop[0].hooks[].command] | @json' "$root/plugins/setkernel/hooks/hooks.json"
@@ -1193,6 +1194,10 @@ if command -v node >/dev/null 2>&1; then
   expect 2 "changed files after the last check that passed" "an edit after the passing check: blocked" -- ev_stop
   { ev_use t6 Bash "ls"; ev_res t6; } >"$tmp/ev.jsonl"
   expect 0 '^$' "a run that edited nothing is never blocked" -- sh -c "printf '{\"transcript_path\":\"$tmp/ev.jsonl\"}' | env SETKERNEL_CHECK_EVIDENCE='$tmp/ev-tries' $sh_cmd '$ev'; echo"
+  ev_use t7 Edit >"$tmp/ev.jsonl"
+  ev_node() { printf '{"session_id":"s1","transcript_path":"%s"}' "$tmp/ev.jsonl" | env SETKERNEL_CHECK_EVIDENCE="$tmp/ev-tries" SETKERNEL_CHECK_NODE="$1" $sh_cmd "$ev"; echo; }
+  expect 0 '^$' "a SETKERNEL_CHECK_NODE that is not there lets the run stop" -- ev_node /no/such/node
+  expect 2 "block 1 of 3" "SETKERNEL_CHECK_NODE names the node to run it with" -- ev_stop_with "$(command -v node)"
   expect 0 "could not read the run" "a transcript it can't read lets the run stop" -- sh -c "printf 'not json' | env SETKERNEL_CHECK_EVIDENCE='$tmp/ev-tries' $sh_cmd '$ev'"
   for c in "make check-diff" "sh tools/check.sh" "bash tests/agents/lead/test-lead-run.sh" "cd workers/ops && npm run typecheck" "node --test tests/x.test.ts" "python3 -m pytest -q" "vendor/bin/phpunit" "tofu validate"; do
     expect 0 true "a check command: $c" -- node -e 'import(process.argv[1]).then((m) => console.log(m.CHECK.test(process.argv[2])))' "$root/plugins/setkernel/hooks/check-evidence.mjs" "$c"
