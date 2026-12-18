@@ -35,7 +35,8 @@ the Claude org console. No secrets or Infisical values are involved.
 - `plugins/setkernel/`: the plugin: `skills/` (`verify`, `review-blockers`, `ship-pr`, and
   `request-review` with its POSIX-sh helper), `agents/` (`explorer`, `reviewer`), `hooks/` (POSIX
   sh: the `SessionStart` context hook, `git-guard.sh`, the `PreToolUse` git guard, `d1-guard.sh`,
-  the always-on `PreToolUse` D1 guard, and the opt-in `Stop` verify gate).
+  the always-on `PreToolUse` D1 guard, the opt-in `Stop` verify gate, and the opt-in `Stop`
+  check-evidence hook, with its `check-evidence.mjs`).
 - `plugins/setkernel/.mcp.json`: vendor-hosted docs MCP servers only (Better Auth, Cloudflare Docs), no account, no
   write access (#116). On the VMs `strictPluginOnlyCustomization` loads MCP servers only from plugins, so a repo's
   `.mcp.json` doesn't reach them: an org-wide server belongs here.

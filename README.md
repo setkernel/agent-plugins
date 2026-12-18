@@ -156,6 +156,20 @@ canaried on one VM before it reaches every seat.
   already passed is not checked again.
 - State (baseline, last green tree, block count, last log) lives in `CLAUDE_PLUGIN_DATA`.
 
+## Check evidence (Stop hook)
+
+`hooks/check-evidence.sh` keeps a run that changed files from finishing before a check passed
+(setkernel/hq#2678). It is off unless `SETKERNEL_CHECK_EVIDENCE` names a file for its count of
+blocks; hq's `assign.yml` sets it for issue and changes runs.
+
+- A hook runs outside the sandbox, so this one runs none of the repo's code. It reads the
+  transcript: after the last `Edit` or `Write`, a Bash command that runs a repo's checks
+  (`make check`, `npm test`, `node --test`, a `tests/*.sh` file and the like) must have passed.
+- While none has, it blocks with one line saying so, at most 3 times in a row; then the run stops
+  with a note. A pass sets the count back.
+- A run that edited nothing is never blocked. No `node`, or a transcript it can't read: the run stops.
+- It saves a review round on a red PR; CI and the gate still decide the merge.
+
 ## The settings-change audit (ConfigChange hook)
 
 `hooks/config-change.sh` records every change to a Claude Code settings file as an OTel log event
