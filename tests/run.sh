@@ -900,6 +900,8 @@ for a in reviewer setkernel:reviewer setkernel:explorer Explore Plan; do
   expect 0 '^$' "a $a run is not gated" -- gate stop "{\"session_id\":\"s1\",\"agent_type\":\"$a\"}"
 done
 expect 0 "^0$" "none of those ran the check" -- runs
+# These cases run the real `make check`; a host without make (some agent runners) skips them by name (#113).
+if command -v make >/dev/null 2>&1; then
 expect 0 '"decision":"block"' "an edited tree with make check red is blocked" -- gate stop "$in_stop"
 gate stop "$in_stop" >"$tmp/gate-out" || true
 expect 0 "failing: test" "the reason names the failing step" -- jq -er .reason "$tmp/gate-out"
@@ -921,6 +923,9 @@ expect 0 "^$((before + 1))$" "so the check did not rerun" -- runs
 printf 'more\n' >>"$gaterepo/new.txt"
 expect 0 '^$' "an edit after green reruns the check" -- gate stop "$in_stop"
 expect 0 "^$((before + 2))$" "which ran once more" -- runs
+else
+  echo "skip: make is not installed, so the verify-gate cases that run make check are skipped"
+fi
 expect 0 '"decision":"block"' "SETKERNEL_VERIFY_CMD overrides make check" -- gate stop '{"session_id":"s3"}' SETKERNEL_VERIFY_CMD='echo boom; exit 1'
 expect 0 "boom" "and without a step summary the reason ends with the output" -- sh -c "printf '%s' '{\"session_id\":\"s3\"}' | env CLAUDE_PROJECT_DIR='$gaterepo' CLAUDE_PLUGIN_DATA='$gstate' SETKERNEL_VERIFY_GATE=1 SETKERNEL_VERIFY_CMD='echo boom; exit 1' $sh_cmd '$gate' stop | jq -er .reason"
 expect 0 '^$' "a repo without a check target is not gated" -- \

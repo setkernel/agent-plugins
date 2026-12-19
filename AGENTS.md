@@ -12,8 +12,8 @@ Public on purpose so sessions and CI read it without credentials.
 
 ## Commands
 ```sh
-# install:  nothing to install; needs POSIX sh, jq, diff; the tests also need git, make and python3
-#           (without make, the verify-gate tests fail); shellcheck for lint
+# install:  nothing to install; needs POSIX sh, jq, diff; the tests also need git and make
+#           (without make the verify-gate cases that run make check are skipped, with one "skip:" line); shellcheck for lint
 # test:     bash tests/run.sh          (SHELL_UNDER_TEST=dash or "busybox sh" to try other shells)
 # generate: bin/generate               (rewrites the generated files; commit them with the change)
 # lint:     bin/generate --check
