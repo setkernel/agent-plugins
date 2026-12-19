@@ -40,6 +40,11 @@
             "type": "command",
             "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/verify-gate.sh\" stop",
             "timeout": 1800
+          },
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/check-evidence.sh\"",
+            "timeout": 60
           }
         ]
       }
