@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "better-auth-docs": {
+      "type": "http",
+      "url": "https://mcp.better-auth.com/mcp"
+    },
+    "cloudflare-docs": {
+      "type": "http",
+      "url": "https://docs.mcp.cloudflare.com/mcp"
+    }
+  }
+}

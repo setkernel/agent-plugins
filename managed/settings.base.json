@@ -1,5 +1,45 @@
 {
   "permissions": {
+    "disableBypassPermissionsMode": "disable",
+    "allow": [
+      "Bash(git status)",
+      "Bash(git status *)",
+      "Bash(git diff)",
+      "Bash(git diff *)",
+      "Bash(git log)",
+      "Bash(git log *)",
+      "Bash(git show)",
+      "Bash(git show *)",
+      "Bash(git branch)",
+      "Bash(git branch --list *)",
+      "Bash(git branch --show-current)",
+      "Bash(git rev-parse *)",
+      "Bash(git ls-files)",
+      "Bash(git ls-files *)",
+      "Bash(git blame *)",
+      "Bash(git remote -v)",
+      "Bash(gh issue view *)",
+      "Bash(gh issue list)",
+      "Bash(gh issue list *)",
+      "Bash(gh pr view)",
+      "Bash(gh pr view *)",
+      "Bash(gh pr list)",
+      "Bash(gh pr list *)",
+      "Bash(make check)",
+      "Bash(make check-diff)",
+      "Bash(npm test)",
+      "Bash(npm test *)",
+      "Bash(pnpm test)",
+      "Bash(pnpm test *)",
+      "Bash(bun test)",
+      "Bash(bun test *)",
+      "Bash(pytest)",
+      "Bash(pytest *)",
+      "Bash(go test *)",
+      "Bash(cargo test)",
+      "Bash(cargo test *)",
+      "Bash(bash tests/run.sh)"
+    ],
     "deny": [
       "Bash(git push --force*)",
       "Bash(git push * --force*)",
@@ -107,6 +147,12 @@
       "Edit(~/.ssh/**)",
       "Read(~/.config/sk-agent/**)",
       "Edit(~/.config/sk-agent/**)",
+      "Read(~/.config/setkernel-lead/**)",
+      "Edit(~/.config/setkernel-lead/**)",
+      "Read(~/.config/ops-alert/**)",
+      "Edit(~/.config/ops-alert/**)",
+      "Read(~/.config/estate-snapshot/**)",
+      "Edit(~/.config/estate-snapshot/**)",
       "Read(~/.claude/.credentials.json)",
       "Edit(~/.claude/.credentials.json)",
       "Read(~/.git-credentials)",
@@ -125,6 +171,53 @@
     ]
   },
   "allowManagedHooksOnly": true,
+  "allowManagedPermissionRulesOnly": true,
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "autoAllowBashIfSandboxed": true,
+    "allowUnsandboxedCommands": true,
+    "network": {
+      "allowedDomains": [
+        "github.com",
+        "*.github.com",
+        "*.githubusercontent.com",
+        "ghcr.io",
+        "registry.npmjs.org",
+        "registry.yarnpkg.com",
+        "pypi.org",
+        "files.pythonhosted.org",
+        "crates.io",
+        "index.crates.io",
+        "static.crates.io",
+        "proxy.golang.org",
+        "sum.golang.org",
+        "packagist.org",
+        "repo.packagist.org",
+        "app.infisical.com",
+        "sk-obs02.int.setkernel.net",
+        "api.cloudflare.com",
+        "anthropic.com",
+        "*.anthropic.com",
+        "claude.ai",
+        "*.claude.ai",
+        "*.claude.com",
+        "mcp.better-auth.com",
+        "docs.mcp.cloudflare.com"
+      ]
+    },
+    "filesystem": {
+      "denyRead": [
+        "~/.ssh",
+        "~/.aws",
+        "~/.azure",
+        "~/.config/gcloud",
+        "~/.kube",
+        "~/.gnupg",
+        "~/.docker/config.json"
+      ]
+    }
+  },
   "managedSourcesBehavior": "merge",
   "extraKnownMarketplaces": {
     "setkernel": {
@@ -134,10 +227,26 @@
         "ref": "main"
       },
       "autoUpdate": true
+    },
+    "svelte": {
+      "source": {
+        "source": "github",
+        "repo": "sveltejs/ai-tools"
+      },
+      "autoUpdate": true
+    },
+    "better-auth-agent-skills": {
+      "source": {
+        "source": "github",
+        "repo": "better-auth/skills"
+      },
+      "autoUpdate": true
     }
   },
   "enabledPlugins": {
-    "setkernel@setkernel": true
+    "setkernel@setkernel": true,
+    "svelte@svelte": true,
+    "auth-skills@better-auth-agent-skills": true
   },
   "forceRemoteSettingsRefresh": true,
   "autoUpdatesChannel": "latest",
@@ -146,6 +255,12 @@
   "syncClaudeAiPlugins": false,
   "cleanupPeriodDays": 365,
   "enableAllProjectMcpServers": false,
+  "allowManagedMcpServersOnly": true,
+  "allowedMcpServers": [
+    { "serverName": "svelte" },
+    { "serverUrl": "https://mcp.better-auth.com/*" },
+    { "serverUrl": "https://docs.mcp.cloudflare.com/*" }
+  ],
   "env": {
     "CLAUDE_CODE_SYNC_PLUGIN_INSTALL": "1",
     "CLAUDE_CODE_ENABLE_TELEMETRY": "1",

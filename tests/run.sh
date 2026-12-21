@@ -1,5 +1,5 @@
 #!/bin/sh
-# Tests for bin/generate, the session hook, the verify gate, the D1 guard, the settings-change audit, the request-review skill and bin/dependabot-policy. POSIX sh; needs jq for the generator tests.
+# Tests for bin/generate, the session hook, the verify gate, the D1 guard, the settings-change audit and the request-review skill. POSIX sh; needs jq for the generator tests.
 # Usage: tests/run.sh            (set SHELL_UNDER_TEST=dash or "busybox sh" to try other shells)
 set -eu
 
@@ -84,6 +84,27 @@ expect 0 '"merge"' "managedSourcesBehavior is merge" -- settings_key .managedSou
 expect 1 "" "strictKnownMarketplaces is left out" -- settings_key 'has("strictKnownMarketplaces")'
 expect 0 "true" "the setkernel marketplace and plugin stay" -- \
   settings_key '.extraKnownMarketplaces.setkernel.source.repo == "setkernel/agent-plugins" and .enabledPlugins["setkernel@setkernel"] == true'
+# The stack's first-party docs tooling (#116): Svelte's and Better Auth's own plugins, from their own repos,
+# and the two vendor-hosted docs servers that no vendor plugin ships on its own.
+expect 0 "true" "Svelte's official plugin is enabled from sveltejs/ai-tools" -- \
+  settings_key '.extraKnownMarketplaces.svelte.source.repo == "sveltejs/ai-tools" and .enabledPlugins["svelte@svelte"] == true'
+expect 0 "true" "Better Auth's official skills are enabled from better-auth/skills" -- \
+  settings_key '.extraKnownMarketplaces["better-auth-agent-skills"].source.repo == "better-auth/skills" and .enabledPlugins["auth-skills@better-auth-agent-skills"] == true'
+expect 0 "true" "the plugin serves the Better Auth and Cloudflare docs MCP servers" -- \
+  jq -e '.mcpServers["better-auth-docs"].url == "https://mcp.better-auth.com/mcp" and .mcpServers["cloudflare-docs"].url == "https://docs.mcp.cloudflare.com/mcp"' "$root/plugins/setkernel/.mcp.json"
+# Hardening (#103: #89, #90): bypass mode off, only listed MCP servers, the OS sandbox with a network
+# allowlist, and only managed permission rules. Each plugin docs server stays on the MCP allowlist.
+expect 0 '"disable"' "bypass permissions mode is disabled" -- settings_key .permissions.disableBypassPermissionsMode
+expect 0 "true" "only managed permission rules apply" -- settings_key '.allowManagedPermissionRulesOnly == true'
+expect 0 "true" "the sandbox is on, fails closed and auto-allows sandboxed Bash" -- \
+  settings_key '.sandbox | .enabled == true and .failIfUnavailable == true and .autoAllowBashIfSandboxed == true'
+expect 0 "true" "the network allowlist names GitHub, npm, Infisical, OTel, Cloudflare and Anthropic" -- \
+  settings_key '.sandbox.network.allowedDomains as $d | ["github.com", "registry.npmjs.org", "app.infisical.com", "sk-obs02.int.setkernel.net", "api.cloudflare.com", "*.anthropic.com"] | all(. as $x | $d | index($x))'
+expect 0 "true" "the sandbox denies reading ~/.ssh" -- settings_key '.sandbox.filesystem.denyRead | index("~/.ssh") != null'
+expect 0 "true" "the plugin's docs MCP servers are on allowedMcpServers" -- \
+  jq -e --slurpfile s "$root/managed/settings.json" '[.mcpServers[].url] | all(. as $u | $s[0].allowedMcpServers | any(.serverUrl as $p | $p and ($u | test("^" + ($p | gsub("[.]"; "\\.") | gsub("[*]"; ".*")) + "$"))))' "$root/plugins/setkernel/.mcp.json"
+expect 0 "true" "only the managed allowedMcpServers apply" -- settings_key '.allowManagedMcpServersOnly == true'
+expect 0 "true" "Svelte's plugin server is on allowedMcpServers" -- settings_key '.allowedMcpServers | any(.serverName == "svelte")'
 
 # The org rules load into every session: keep them to the README's 40–80 lines (#23, #58; 80 since they became the one copy, setkernel/hq#1521).
 expect 0 "" "the org rules stay within 80 lines" -- test "$(wc -l <"$root/rules/org-rules.md")" -le 80
@@ -109,9 +130,9 @@ unlisted_repos() {
 expect 0 "^none unlisted$" "the org rules name no setkernel repo outside the allowed list" -- unlisted_repos "$root/rules"
 printf 'Apps: setkernel/Example-App, https://github.com/setkernel/hq, setkernel/<repo>#N, lyra-setkernel.\n' >>"$tmp/copy/rules/org-rules.md"
 expect 1 "^unlisted: setkernel/example-app$" "a repo name outside the allowed list is caught" -- unlisted_repos "$tmp/copy/rules"
-# The committed org rules carry the v6 gate rule: two seat approvals, owner paths need Raghav (setkernel/hq#1247 D3).
-for marker in 'only the gate Worker merges' 'two seats other than the author approved its head' \
-  "An owner-path PR (the gate's list" "also needs Raghav's approving review" 'Never review or merge your own work' \
+# The committed org rules carry the gate rule: one seat approval, two on an owner path, Raghav's on owner-review paths (decision 0012).
+for marker in 'only the gate Worker merges' 'a seat other than the author approved its head' \
+  'an owner-path PR needs two such seats' 'workers/gate/src/rule.ts' "also needs Raghav's approving review" 'Never review or merge your own work' \
   'counts as a seat reviewer' 'workers/gate/README.md'; do
   expect 0 "$marker" "claudeMd's Changes names $marker" -- jq -r .claudeMd "$root/managed/settings.json"
 done
@@ -159,7 +180,7 @@ expect 0 "none missing" "every wrangler denial covers any runner (npx, pnpm, yar
 expect 0 "none missing" ".dev.vars.* is denied and the example files are carved out" -- \
   deny_jq "[\"Read(**/.dev.vars.*)\", \"Read(!.env.example)\", \"Read(!.dev.vars.example)\"] - \$d | $missing"
 expect 0 "none missing" "home-directory credentials are denied, and shell startup files closed to edits" -- \
-  deny_jq "[\"~/.ssh/**\", \"~/.config/sk-agent/**\", \"~/.claude/.credentials.json\", \"~/.git-credentials\", \"~/.npmrc\", \"~/.docker/config.json\"]
+  deny_jq "[\"~/.ssh/**\", \"~/.config/sk-agent/**\", \"~/.config/setkernel-lead/**\", \"~/.config/ops-alert/**\", \"~/.config/estate-snapshot/**\", \"~/.claude/.credentials.json\", \"~/.git-credentials\", \"~/.npmrc\", \"~/.docker/config.json\"]
     | map(\"Read(\" + . + \")\") + [\"Edit(~/.bashrc)\", \"Edit(~/.zshrc)\", \"Edit(~/.profile)\"] - \$d | $missing"
 
 # Bash deny rules, matched the way Claude Code reads them (permissions doc, "Wildcard patterns"):
@@ -301,7 +322,7 @@ expect 0 "carve-outs last" "each carve-out follows the denials it opens" -- \
 # A static check: the prompt names the triggers and pointers, the bad fixture hits a trigger, the good one hits none.
 reviewer=$root/plugins/setkernel/agents/reviewer.md
 for marker in 'create an API token' 'paste a value into Infisical' 'dashboard → API Tokens' 'Credentials for a repo' \
-  'scripts/infisical-repo-projects.py' 'scripts/infisical-put.py' 'stacks/services/api_tokens.tf' 'gh pr view'; do
+  'infisical/admin/infisical-repo-projects.py' 'infisical/admin/infisical-put.py' 'stacks/services/api_tokens.tf' 'gh pr view'; do
   expect 0 "$marker" "the reviewer prompt names $marker" -- cat "$reviewer"
 done
 expect 0 "gh pr view" "review-blockers passes the PR body to the reviewer" -- cat "$root/plugins/setkernel/skills/review-blockers/SKILL.md"
@@ -892,6 +913,8 @@ for a in reviewer setkernel:reviewer setkernel:explorer Explore Plan; do
   expect 0 '^$' "a $a run is not gated" -- gate stop "{\"session_id\":\"s1\",\"agent_type\":\"$a\"}"
 done
 expect 0 "^0$" "none of those ran the check" -- runs
+# These cases run the real `make check`; a host without make (some agent runners) skips them by name (#113).
+if command -v make >/dev/null 2>&1; then
 expect 0 '"decision":"block"' "an edited tree with make check red is blocked" -- gate stop "$in_stop"
 gate stop "$in_stop" >"$tmp/gate-out" || true
 expect 0 "failing: test" "the reason names the failing step" -- jq -er .reason "$tmp/gate-out"
@@ -913,6 +936,9 @@ expect 0 "^$((before + 1))$" "so the check did not rerun" -- runs
 printf 'more\n' >>"$gaterepo/new.txt"
 expect 0 '^$' "an edit after green reruns the check" -- gate stop "$in_stop"
 expect 0 "^$((before + 2))$" "which ran once more" -- runs
+else
+  echo "skip: make is not installed, so the verify-gate cases that run make check are skipped"
+fi
 expect 0 '"decision":"block"' "SETKERNEL_VERIFY_CMD overrides make check" -- gate stop '{"session_id":"s3"}' SETKERNEL_VERIFY_CMD='echo boom; exit 1'
 expect 0 "boom" "and without a step summary the reason ends with the output" -- sh -c "printf '%s' '{\"session_id\":\"s3\"}' | env CLAUDE_PROJECT_DIR='$gaterepo' CLAUDE_PLUGIN_DATA='$gstate' SETKERNEL_VERIFY_GATE=1 SETKERNEL_VERIFY_CMD='echo boom; exit 1' $sh_cmd '$gate' stop | jq -er .reason"
 expect 0 '^$' "a repo without a check target is not gated" -- \
@@ -1010,106 +1036,6 @@ expect 0 '^$' "telemetry off" -- cc_run change "$cc_in" CLAUDE_CODE_ENABLE_TELEM
 expect 0 '^$' "an OTLP gRPC collector" -- cc_run change "$cc_in" OTEL_EXPORTER_OTLP_PROTOCOL=grpc
 expect 0 "^$before$" "none of those sent anything" -- cc_sent
 
-# bin/dependabot-policy: writes the block, is idempotent, keeps the repo's own ignores, lifts cleanly.
-dp() { python3 "$root/bin/dependabot-policy" "$@"; }
-# A fixed policy for these tests (an npm hold and a composer hold), so lifting a live hold does not change them.
-holds_fixture=$tmp/holds-fixture.json
-cat >"$holds_fixture" <<'EOF'
-{"holds": [
-  {"id": "typescript-6.0", "dependabot": {"npm": [{"dependency-name": "typescript", "versions": [">=6.1.0"]}]}},
-  {"id": "phpcs-3", "dependabot": {"composer": [{"dependency-name": "squizlabs/php_codesniffer", "versions": [">=4.0.0"]}]}}
-]}
-EOF
-dpf() { dp --policy "$holds_fixture" "$@"; }
-dbrepo() {
-  d=$tmp/db-$1
-  mkdir -p "$d/.github"
-  cat >"$d/.github/dependabot.yml"
-  echo "$d"
-}
-d=$(dbrepo plain <<'EOF'
-version: 2
-updates:
-  - package-ecosystem: npm
-    directory: /
-    schedule:
-      interval: weekly
-
-  # Actions: weekly.
-  - package-ecosystem: github-actions
-    directory: /
-    schedule:
-      interval: weekly
-EOF
-)
-cp "$d/.github/dependabot.yml" "$tmp/plain.orig"
-expect 1 "stale: " "--check reports a repo without the block" -- dpf --check "$d"
-expect 0 "wrote " "the block is written" -- dpf "$d"
-expect 0 "current: " "a second run changes nothing" -- dpf --check "$d"
-expect 0 '"typescript" # typescript-6.0' "the npm entry gets the TypeScript hold" -- cat "$d/.github/dependabot.yml"
-expect 1 "" "no composer hold lands in an npm-only file" -- grep squizlabs "$d/.github/dependabot.yml"
-expect 0 "  # Actions: weekly." "the next entry's comment stays with it" -- sed -n '/<<< setkernel/,$p' "$d/.github/dependabot.yml"
-echo '{"holds":[]}' >"$tmp/empty.json"
-expect 0 "wrote " "lifting every hold rewrites the file" -- dp --policy "$tmp/empty.json" "$d"
-expect 0 "" "lifting restores the original byte for byte" -- cmp "$d/.github/dependabot.yml" "$tmp/plain.orig"
-
-d=$(dbrepo own <<'EOF'
-version: 2
-updates:
-  - package-ecosystem: composer
-    directory: /
-    ignore:
-      # Repo-specific pin.
-      - dependency-name: 'acme/thing'
-EOF
-)
-dpf "$d" >/dev/null
-expect 0 "acme/thing" "the repo's own ignore entries stay" -- cat "$d/.github/dependabot.yml"
-expect 0 "# <<< setkernel version holds" "the block goes first under the existing ignore:" -- \
-  sh -c "grep -A1 '^    ignore:' '$d/.github/dependabot.yml' | tail -1 | grep -q 'setkernel version holds' && grep '<<<' '$d/.github/dependabot.yml'"
-d=$(dbrepo flow <<'EOF'
-version: 2
-updates:
-  - package-ecosystem: npm
-    directory: /
-    ignore: [{dependency-name: x}]
-EOF
-)
-expect 2 "flow-style" "flow-style ignore is refused" -- dpf "$d"
-expect 0 "nothing to do" "a repo without dependabot.yml is fine" -- dp "$tmp/hookrepo"
-
-# Quote style: follow the file (Prettier with singleQuote), and keep a block a formatter rewrote.
-d=$(dbrepo single <<'EOF'
-version: 2
-updates:
-  - package-ecosystem: npm
-    directory: '/'
-    groups:
-      deps:
-        patterns: ['*']
-EOF
-)
-dpf "$d" >/dev/null
-expect 0 "dependency-name: 'typescript' # typescript-6.0" "a single-quoted file gets a single-quoted block" -- cat "$d/.github/dependabot.yml"
-expect 0 "versions: \['>=6.1.0'\]" "the versions list is single-quoted too" -- cat "$d/.github/dependabot.yml"
-expect 0 "current: " "the single-quoted block is current" -- dpf --check "$d"
-d=$(dbrepo reformatted <<'EOF'
-version: 2
-updates:
-  - package-ecosystem: npm
-    directory: /
-EOF
-)
-dpf "$d" >/dev/null
-sed -i.bak -e "s/\"typescript\"/'typescript'/" -e "s/\[\">=6.1.0\"\]/['>=6.1.0']/" "$d/.github/dependabot.yml"
-rm -f "$d/.github/dependabot.yml.bak"
-expect 0 "current: " "a block a formatter re-quoted stays current" -- dpf --check "$d"
-
-expect 0 "typescript-6.0" "TypeScript 7 crosses its hold" -- dp crosses --policy "$holds_fixture" npm typescript 7.0.2
-expect 1 "" "TypeScript 6.0.3 does not cross" -- dp crosses --policy "$holds_fixture" npm typescript 6.0.3
-expect 1 "" "@types/node 26 crosses no hold (node-24 lifted 2026-11-24)" -- dp crosses --policy "$holds_fixture" npm @types/node 26.6.4
-expect 1 "" "a hold only applies to its ecosystem" -- dp crosses --policy "$holds_fixture" github-actions typescript 7.0.0
-
 # The verify skill (#15) tells the reader to prefer `make check` and how to report Docker-less runs.
 skill=$root/plugins/setkernel/skills/verify/SKILL.md
 expect 0 "run \`make check\`" "the verify skill runs make check when the repo has the target" -- grep -F 'run `make check`' "$skill"
@@ -1144,6 +1070,7 @@ case "\$*" in
     # with a GraphQL reply on file, apply the script's own --jq to it, as gh does
     if [ -f "$rs/graphql.json" ]; then while [ "\$1" != --jq ]; do shift; done; jq -r "\$2" "$rs/graphql.json"; exit; fi
     cat "$rs/stale" 2>/dev/null; [ ! -f "$rs/nostale" ] || { echo "gh: Something went wrong (HTTP 502)" >&2; exit 1; } ;;
+  *"actions/workflows/assign.yml/runs"*) q="\$*"; l=\${q##*actor=}; l=\${l%% *}; cat "$rs/runs-\$l" 2>/dev/null || echo false ;;
   *" search/issues "*) q="\$*"; l=\${q##*review-requested:}; l=\${l%% *}; cat "$rs/load-\$l" 2>/dev/null || echo 0 ;;
   *"POST repos/example/app/pulls/1/requested_reviewers -f reviewers[]="*)
     q="\$*"; l=\${q##*=}   # one string first: bash, unlike dash, strips each argument of \$*
@@ -1217,6 +1144,15 @@ expect 1 "only 1 of 2 seats on https://github.com/example/app/pull/1; no agent-r
   "with fewer than two seats it exits 1 and says who was asked and who failed" -- rr_run
 expect 0 "^0$" "and adds no label" -- posts issues/1/labels
 
+# A seat whose last two assign runs failed is skipped and named (#96).
+rr_pr open false '' && echo true >"$rs/runs-zz-b"
+expect 0 "skipping zz-b: their last two assign runs failed" "a seat whose last two assign runs failed is skipped and named" -- rr_run
+expect 0 "^zz-c zz-a $" "so the next two seats are requested" -- sh -c "tr '\n' ' ' <'$rs/requested'"
+rr_pr open false '' && echo true | tee "$rs/runs-zz-a" "$rs/runs-zz-b" >"$rs/runs-zz-c"
+expect 1 "only 0 of 2 seats .*Asked: nobody. Failed: none. Skipped .last two assign runs failed.:" "every candidate skipped: exit 1 with the reason" -- rr_run
+expect 0 "^0$" "and no review is requested" -- posts pulls/1/requested_reviewers
+expect 0 "^0$" "and no label is added" -- posts issues/1/labels
+
 # After a push (#82): a seat whose change request stands on an older commit is asked again first.
 rr_pr open false '' && echo zz-a >"$rs/stale"
 expect 0 "asking zz-a again: their change request stands on an older commit" \
@@ -1252,6 +1188,44 @@ rr_not_again() {
 rr_not_again '"2026-12-10T07:10:00Z"' CHANGES_REQUESTED "the body was edited before the change request"
 rr_not_again null CHANGES_REQUESTED "the body was never edited"
 rr_not_again '"2026-12-10T07:15:00Z"' APPROVED "the seat approved"
+
+# Check evidence (setkernel/hq#2678): a Stop hook that blocks a run that changed files until a check passed after its last edit.
+ev=$root/plugins/setkernel/hooks/check-evidence.sh
+ev_use() { printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"%s","name":"%s","input":{"command":"%s","file_path":"a"}}]}}\n' "$1" "$2" "${3:-}"; }
+ev_res() { printf '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"%s","is_error":%s,"content":"out"}]}}\n' "$1" "${2:-false}"; }
+# ev_stop: run the hook on $tmp/ev.jsonl as Claude Code does, the count in $tmp/ev-tries
+ev_stop_with() { printf '{"session_id":"s1","transcript_path":"%s"}' "$tmp/ev.jsonl" | env SETKERNEL_CHECK_EVIDENCE="$tmp/ev-tries" SETKERNEL_CHECK_NODE="$1" $sh_cmd "$ev"; }
+ev_stop() { printf '{"session_id":"s1","transcript_path":"%s"}' "$tmp/ev.jsonl" | env SETKERNEL_CHECK_EVIDENCE="$tmp/ev-tries" $sh_cmd "$ev"; }
+if command -v node >/dev/null 2>&1; then
+  expect 0 "hooks/check-evidence.sh" "hooks.json runs check-evidence on Stop" -- jq -r '[.hooks.Stop[0].hooks[].command] | @json' "$root/plugins/setkernel/hooks/hooks.json"
+  ev_use t1 Edit >"$tmp/ev.jsonl"
+  expect 0 '^$' "check-evidence is off without SETKERNEL_CHECK_EVIDENCE" -- sh -c "printf '{\"transcript_path\":\"$tmp/ev.jsonl\"}' | $sh_cmd '$ev'; echo"
+  expect 2 "ran none of the repo's checks.*block 1 of 3" "an edit and no check: blocked, with why" -- ev_stop
+  { ev_use t2 Bash "git status"; ev_res t2; ev_use t3 Bash "make check"; ev_res t3 true; } >>"$tmp/ev.jsonl"
+  expect 2 "block 2 of 3" "a check that failed, and a command that is no check: blocked again" -- ev_stop
+  expect 2 "block 3 of 3" "a third time" -- ev_stop
+  expect 0 "let the run end after 3 blocks" "after 3 blocks the run may stop, with a note" -- ev_stop
+  { ev_use t4 Bash "cd repo && make check STEPS=docs"; ev_res t4; } >>"$tmp/ev.jsonl"
+  expect 0 '^$' "a check that passed after the last edit: the run may stop" -- sh -c "$(command -v env) true; printf '{\"transcript_path\":\"$tmp/ev.jsonl\"}' | env SETKERNEL_CHECK_EVIDENCE='$tmp/ev-tries' $sh_cmd '$ev'; echo"
+  expect 0 '^0$' "and the count is set back" -- cat "$tmp/ev-tries"
+  ev_use t5 Write >>"$tmp/ev.jsonl"
+  expect 2 "changed files after the last check that passed" "an edit after the passing check: blocked" -- ev_stop
+  { ev_use t6 Bash "ls"; ev_res t6; } >"$tmp/ev.jsonl"
+  expect 0 '^$' "a run that edited nothing is never blocked" -- sh -c "printf '{\"transcript_path\":\"$tmp/ev.jsonl\"}' | env SETKERNEL_CHECK_EVIDENCE='$tmp/ev-tries' $sh_cmd '$ev'; echo"
+  ev_use t7 Edit >"$tmp/ev.jsonl"
+  ev_node() { printf '{"session_id":"s1","transcript_path":"%s"}' "$tmp/ev.jsonl" | env SETKERNEL_CHECK_EVIDENCE="$tmp/ev-tries" SETKERNEL_CHECK_NODE="$1" $sh_cmd "$ev"; echo; }
+  expect 0 '^$' "a SETKERNEL_CHECK_NODE that is not there lets the run stop" -- ev_node /no/such/node
+  expect 2 "block 1 of 3" "SETKERNEL_CHECK_NODE names the node to run it with" -- ev_stop_with "$(command -v node)"
+  expect 0 "could not read the run" "a transcript it can't read lets the run stop" -- sh -c "printf 'not json' | env SETKERNEL_CHECK_EVIDENCE='$tmp/ev-tries' $sh_cmd '$ev'"
+  for c in "make check-diff" "sh tools/check.sh" "bash tests/agents/lead/test-lead-run.sh" "cd workers/ops && npm run typecheck" "node --test tests/x.test.ts" "python3 -m pytest -q" "vendor/bin/phpunit" "tofu validate"; do
+    expect 0 true "a check command: $c" -- node -e 'import(process.argv[1]).then((m) => console.log(m.CHECK.test(process.argv[2])))' "$root/plugins/setkernel/hooks/check-evidence.mjs" "$c"
+  done
+  for c in "make build" "git commit -m 'make checks pass'" "cat tools/check.sh" "npm install"; do
+    expect 0 false "no check command: $c" -- node -e 'import(process.argv[1]).then((m) => console.log(m.CHECK.test(process.argv[2])))' "$root/plugins/setkernel/hooks/check-evidence.mjs" "$c"
+  done
+else
+  echo "# skip: check-evidence needs node"
+fi
 
 # The suite passes with SETKERNEL_GUARD_NO_PUSH=1 in its environment (as in sk-agent runs). One nested run, not recursive.
 if [ -z "${SETKERNEL_TESTS_NESTED:-}" ]; then

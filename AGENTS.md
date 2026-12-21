@@ -12,8 +12,8 @@ Public on purpose so sessions and CI read it without credentials.
 
 ## Commands
 ```sh
-# install:  nothing to install; needs POSIX sh, jq, diff; the tests also need git, make and python3
-#           (without make, the verify-gate tests fail); shellcheck for lint
+# install:  nothing to install; needs POSIX sh, jq, diff; the tests also need git and make
+#           (without make the verify-gate cases that run make check are skipped, with one "skip:" line); shellcheck for lint
 # test:     bash tests/run.sh          (SHELL_UNDER_TEST=dash or "busybox sh" to try other shells)
 # generate: bin/generate               (rewrites the generated files; commit them with the change)
 # lint:     bin/generate --check
@@ -35,15 +35,18 @@ the Claude org console. No secrets or Infisical values are involved.
 - `plugins/setkernel/`: the plugin: `skills/` (`verify`, `review-blockers`, `ship-pr`, and
   `request-review` with its POSIX-sh helper), `agents/` (`explorer`, `reviewer`), `hooks/` (POSIX
   sh: the `SessionStart` context hook, `git-guard.sh`, the `PreToolUse` git guard, `d1-guard.sh`,
-  the always-on `PreToolUse` D1 guard, and the opt-in `Stop` verify gate).
+  the always-on `PreToolUse` D1 guard, the opt-in `Stop` verify gate, and the opt-in `Stop`
+  check-evidence hook, with its `check-evidence.mjs`).
+- `plugins/setkernel/.mcp.json`: vendor-hosted docs MCP servers only (Better Auth, Cloudflare Docs), no account, no
+  write access (#116). On the VMs `strictPluginOnlyCustomization` loads MCP servers only from plugins, so a repo's
+  `.mcp.json` doesn't reach them: an org-wide server belongs here.
 - `.claude-plugin/marketplace.json`: the `setkernel` marketplace; lists the one plugin.
 - `rules/org-rules.md`: the one source of the org rules (becomes `claudeMd` in managed settings).
 - `managed/settings.base.json`: hand-edited part of the managed settings (`permissions.deny`,
-  marketplace, enabled plugin).
+  marketplaces, enabled plugins: ours plus the vendors' own Svelte and Better Auth plugins, first-party only).
 - `bin/generate`: builds the generated files below from those sources.
-- `bin/dependabot-policy`: writes the version holds into a repo's `dependabot.yml`.
 - `tests/run.sh`: tests for the generator, the session hook, the verify gate, the D1 guard, the
-  request-review helper and `bin/dependabot-policy`.
+  request-review helper.
 
 ## Traps and don't-touch
 - Generated, never edit by hand: `managed/settings.json` and `plugins/setkernel/policy/holds.md`.

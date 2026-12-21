@@ -12,15 +12,14 @@ from `main`; every merge needs Raghav's code-owner approval.
 | Path | What it is |
 | --- | --- |
 | `.claude-plugin/marketplace.json` | The `setkernel` marketplace. It lists one plugin. |
-| `plugins/setkernel/` | The org plugin: skills `verify`, `review-blockers`, `ship-pr`, `request-review`; subagents `explorer`, `reviewer`; POSIX-shell hooks: `SessionStart` session context, the git guard (`PreToolUse` on Bash, see below), a `PreToolUse` guard that denies remote D1 writes (always on: it has no env switch), the opt-in `Stop` verify gate and the `ConfigChange` settings-change audit. `plugin.json` has no `version`, so every commit on `main` is a release. |
+| `plugins/setkernel/` | The org plugin: skills `verify`, `review-blockers`, `ship-pr`, `request-review`; subagents `explorer`, `reviewer`; POSIX-shell hooks: `SessionStart` session context, the git guard (`PreToolUse` on Bash, see below), a `PreToolUse` guard that denies remote D1 writes (always on: it has no env switch), the opt-in `Stop` verify gate and the `ConfigChange` settings-change audit; `.mcp.json`: the vendor-hosted, account-free docs MCP servers no vendor plugin ships alone, Better Auth's and Cloudflare's (#116; servers that act on an account stay out). `plugin.json` has no `version`, so every commit on `main` is a release. |
 | `rules/org-rules.md` | **The one source of the org rules.** Every session gets them as `claudeMd` in the managed settings; a repo's `AGENTS.md` header links to setkernel/hq's `docs/repo-standard.md`, not to this file. |
-| `managed/settings.base.json` | Hand-edited part of the server-managed settings: the org `permissions.deny` list, the marketplace, the enabled plugin, org-only hooks (`allowManagedHooksOnly`), merging with the VMs' policy file (`managedSourcesBehavior: "merge"`), login, update and retention policy, and the Claude Code telemetry `env` (metrics, events and traces by OTLP to sk-obs02's collector, which feeds OpenObserve; content redacted; setkernel/hq#90). |
+| `managed/settings.base.json` | Hand-edited part of the server-managed settings: the org `permissions.deny` list, the marketplaces and enabled plugins (ours, plus Svelte's official plugin from `sveltejs/ai-tools` and Better Auth's official skills from `better-auth/skills`, #116), org-only hooks (`allowManagedHooksOnly`), merging with the VMs' policy file (`managedSourcesBehavior: "merge"`), login, update and retention policy, and the Claude Code telemetry `env` (metrics, events and traces by OTLP to sk-obs02's collector, which feeds OpenObserve; content redacted; setkernel/hq#90). |
 | `managed/settings.json` | Generated. The draft JSON Raghav pastes into the Claude org console (server-managed settings). |
 | `bin/generate` | The generator (POSIX sh + `jq`). |
 | `policy/versions.json` | **The one source of the org version holds** (TypeScript, PHPCS, …). |
 | `plugins/setkernel/policy/holds.md` | Generated. The holds as text; the plugin's SessionStart hook prints it into every Claude session. |
-| `bin/dependabot-policy` | Writes the holds into a repo's `.github/dependabot.yml` (`--check` for drift; `crosses` tells whether a version crosses a hold). Python 3, standard library only. |
-| `tests/run.sh` | Tests for the generator, the session hook, the verify gate, the D1 guard, the settings-change audit, the request-review skill and `bin/dependabot-policy`. |
+| `tests/run.sh` | Tests for the generator, the session hook, the verify gate, the D1 guard, the settings-change audit and the request-review skill. |
 
 In Claude Code the plugin's components are namespaced: `/setkernel:verify`, `setkernel:reviewer`.
 
@@ -87,6 +86,38 @@ git guard covers only the git commands a text rule can't pin down. The other hoo
 - The git guard splits command lines on newlines too, so a multi-line commit message, PR body or
   heredoc with a line that starts `git reset --hard` or `git clean -f` is blocked: reword the line.
 
+### The OS sandbox, bypass mode and MCP servers (#103)
+Rules that match command text are a speed bump. The OS sandbox is a wall, so every interactive session runs in it
+(Raghav, 2026-12-03, setkernel/hq#2193; #89, #90):
+- **`sandbox`**: Bash commands run in the OS sandbox (Seatbelt on macOS, bubblewrap and socat on Linux).
+  `failIfUnavailable` stops the session instead of running unsandboxed when the sandbox can't start.
+  `autoAllowBashIfSandboxed` runs sandboxed commands without a prompt, because the sandbox bounds them.
+  `allowUnsandboxedCommands` lets a command that needs to run outside the sandbox ask first, through the normal
+  permission prompt. Nothing runs outside it without asking.
+- **`sandbox.network.allowedDomains`**: sandboxed commands reach only GitHub, the package registries (npm, Yarn,
+  PyPI, crates.io, Go, Packagist), Infisical, the OTel collector, Cloudflare's API, Anthropic and the two docs MCP hosts.
+  A command that needs another host prompts for it.
+- **`sandbox.filesystem.denyRead`**: sandboxed commands can't read SSH keys or the cloud CLIs' credentials (`~/.ssh`,
+  `~/.aws`, `~/.azure`, `~/.config/gcloud`, `~/.kube`, `~/.gnupg`, `~/.docker/config.json`). `gh` keeps `~/.config/gh`, so git's `gh` credential helper
+  still works over HTTPS. Git over SSH from inside the sandbox doesn't: use HTTPS, or answer the prompt.
+- **`allowManagedPermissionRulesOnly`**: only the allow, ask and deny rules here apply. A person's or a repo's own
+  `permissions.allow` is ignored, so nobody widens the policy for themselves. The managed `permissions.allow` covers
+  the safe inner loop so sessions don't drown in prompts: read-only git, `gh issue` and `gh pr` `view` and `list`,
+  `make check`, `make check-diff` and the common test commands.
+- **`permissions.disableBypassPermissionsMode: "disable"`**: `--dangerously-skip-permissions` and bypass mode are
+  refused. Bypass mode turns off every prompt and deny rule. Unattended runs use auto mode instead (below).
+- **`allowedMcpServers`**: only the listed MCP servers load: Svelte's plugin server (`svelte`) and the plugin's
+  Better Auth and Cloudflare docs servers, by URL. A server someone adds with `claude mcp add` or a repo's
+  `.mcp.json` does not load. This guards against a poisoned or swapped tool server.
+  `allowManagedMcpServersOnly` reads the allowlist only from these managed settings, so a person's or a repo's own
+  `allowedMcpServers` can't add a server to it.
+
+**What changes for people:** Bash commands that stay in the repo and on the hosts above no longer prompt. A command
+that reaches another host, or a file outside the sandbox's reach, prompts or fails. Your own allow rules and
+MCP servers stop applying. To ask for an addition (a host, a command, an MCP server), open an issue in this repo:
+name it, say what needs it, and add it to `managed/settings.base.json` in the PR. It takes effect once Raghav
+repastes the console settings.
+
 ### Locks that belong in the VM policy file, not here
 The console can't target groups, so anything placed there also binds the humans' Macs. These go in
 the VM-only policy file (setkernel/hq#186); `managedSourcesBehavior: "merge"` in these settings makes
@@ -133,33 +164,15 @@ triage access and push through the broker.
 ## Version holds
 
 Some versions are held back org-wide until Raghav has tested the next one: PHPCS stays on 3.x for
-WPCS. (The Node 24 hold was lifted on 2026-11-24, #85, and the TypeScript 6.0 hold on 2026-12-11:
-every repo moves to TypeScript 7.) Each hold in `policy/versions.json` says what is held, why
-(with evidence), what lifts it, and the Dependabot `ignore` entries per ecosystem. Repo-specific pins
-(for example an Expo-pinned set) stay in that repo's own config. Plan: setkernel/hq#87.
+WPCS. Each hold in `policy/versions.json` says what is held, why (with evidence) and what lifts it.
+Repo-specific pins (for example an Expo-pinned set) stay in that repo's own config. There is no
+Dependabot (2026-12-11, setkernel/hq#2440): a dependency is raised on purpose, in one PR, never past a hold.
 
-How a hold reaches everyone:
-- **Agents**: `bin/generate` renders `plugins/setkernel/policy/holds.md`, which the SessionStart
-  hook prints into every session. The plugin auto-updates from `main`, so a merged change shows up
-  in the next session with nothing to paste. The org rules carry a short "Version holds" section.
-- **Dependabot**, which can't read a shared file: `bin/dependabot-policy` writes a marked block at
-  the top of each `updates` entry's `ignore:` list, keeping the repo's own entries below it. hq's
-  `version-policy` workflow finds repos whose block is missing or stale and opens an `agent-ready`
-  issue in each, listing open Dependabot PRs that cross a hold so the agent closes them.
+`bin/generate` renders `plugins/setkernel/policy/holds.md`, which the SessionStart hook prints into
+every session. The plugin auto-updates from `main`, so a merged change shows up in the next session.
 
-Add, change or lift a hold:
-1. Raghav tests the new version (or the reason for a new hold is verified).
-2. Edit `policy/versions.json`, run `bin/generate` and `tests/run.sh`, open a PR; Raghav merges.
-3. Sessions show the new holds; the next `version-policy` run opens issues to update every
-   `dependabot.yml`. After a lift, Dependabot opens the upgrade PRs and agents make them pass.
-
-Apply to a repository by hand:
-
-```sh
-python3 bin/dependabot-policy --check /path/to/repo   # exit 1 and a diff when stale
-python3 bin/dependabot-policy /path/to/repo           # write it
-python3 bin/dependabot-policy crosses composer squizlabs/php_codesniffer 4.0.4   # prints phpcs-3, exit 0
-```
+Add, change or lift a hold: Raghav tests the new version (or the reason for a new hold is verified);
+edit `policy/versions.json`, run `bin/generate` and `tests/run.sh`, open a PR; Raghav merges.
 
 ## The verify gate (Stop hook)
 
@@ -177,6 +190,20 @@ canaried on one VM before it reaches every seat.
   session whose tree (untracked files included) is unchanged since SessionStart. A tree that
   already passed is not checked again.
 - State (baseline, last green tree, block count, last log) lives in `CLAUDE_PLUGIN_DATA`.
+
+## Check evidence (Stop hook)
+
+`hooks/check-evidence.sh` keeps a run that changed files from finishing before a check passed
+(setkernel/hq#2678). It is off unless `SETKERNEL_CHECK_EVIDENCE` names a file for its count of
+blocks; hq's `assign.yml` sets it for issue and changes runs.
+
+- A hook runs outside the sandbox, so this one runs none of the repo's code. It reads the
+  transcript: after the last `Edit` or `Write`, a Bash command that runs a repo's checks
+  (`make check`, `npm test`, `node --test`, a `tests/*.sh` file and the like) must have passed.
+- While none has, it blocks with one line saying so, at most 3 times in a row; then the run stops
+  with a note. A pass sets the count back.
+- A run that edited nothing is never blocked. No `node`, or a transcript it can't read: the run stops.
+- It saves a review round on a red PR; CI and the gate still decide the merge.
 
 ## The settings-change audit (ConfigChange hook)
 

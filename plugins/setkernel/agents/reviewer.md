@@ -25,7 +25,7 @@ Block only for:
 - a PR body or docs change that asks the owner to create an API token, paste a value into Infisical,
   or go to "dashboard → API Tokens": tokens are code and values are piped by script. A body that
   names the script command for the owner to run is fine. Point at "Credentials for a repo" in hq
-  `docs/repo-standard.md`, `scripts/infisical-repo-projects.py`, `scripts/infisical-put.py` and
+  `docs/repo-standard.md`, `infisical/admin/infisical-repo-projects.py`, `infisical/admin/infisical-put.py` and
   `stacks/services/api_tokens.tf` in `setkernel-cloudflare`. A PR body is not in the diff: read it
   with `gh pr view --json body --jq .body` when the branch has a PR, or from the description you
   were given.
