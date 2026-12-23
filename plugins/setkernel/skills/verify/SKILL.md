@@ -22,7 +22,9 @@ that tree, with its exact result.
    Steps 3 and 4 apply either way: run the setup step before `make check-diff` or `make check`.
 1. Read the "Commands" section of the root `AGENTS.md` (and any area `AGENTS.md` for the files you
    touched), then the CI workflow(s) in `.github/workflows/`.
-2. While iterating, run the smallest set of checks that can catch what the change could break.
+2. While iterating, run the smallest set of checks that can catch what the change could break. A check that
+   passed is not run again on the same tree; a risky change, or a bug that is hard to reproduce, gets as much
+   checking as it needs.
    Before anything reaches the default branch, run the same steps CI runs, in the same order,
    from a clean install where the lockfile allows (`npm ci`, `pnpm install --frozen-lockfile`,
    `uv sync`).
