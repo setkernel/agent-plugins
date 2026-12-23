@@ -8,7 +8,7 @@ READMEs, code comments or dashboards (https://github.com/setkernel/hq/blob/main/
    issue, never duplicate one. Add a new one: `gh project item-add 6 --owner setkernel --url <url>`.
 2. Starting: assign yourself, set board Status to In Progress. As you go: tick checkboxes, comment what changed, with a link; with an
    `allow-test-changes:` line in the body, only comment progress: any body edit, a tick too, voids it. PR body: `Closes setkernel/<repo>#N`
-   (`Refs` if partial). Closing without a PR: comment how it was verified. Blocked on the owner: label `owner`, set board Needs to Raghav, comment the exact action.
+   (`Refs` if partial). Closing without a PR: comment how it was verified. Blocked on the owner: label `owner` (the one mark of it), comment the exact action.
 ## Filing work
 Work for an agent is an issue in the repo it touches (setkernel/hq for cross-repo or infra work), on board 6, labelled `agent-ready`
 (never by a seat run: the Lead or Raghav releases what it files; and `owner` when only Raghav can do it), with body headings `## Why`, `## Acceptance criteria` (`- [ ]` items), `## Files likely touched`, `## Risk class` (normal, or owner when it touches an owner path): the Lead releases only an issue that has all four.
