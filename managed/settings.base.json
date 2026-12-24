@@ -195,7 +195,8 @@
         "packagist.org",
         "repo.packagist.org",
         "app.infisical.com",
-        "sk-obs02.int.setkernel.net",
+        "*.setkernel.net",
+        "*.int.setkernel.net",
         "api.cloudflare.com",
         "anthropic.com",
         "*.anthropic.com",
@@ -259,7 +260,9 @@
   "allowedMcpServers": [
     { "serverName": "svelte" },
     { "serverUrl": "https://mcp.better-auth.com/*" },
-    { "serverUrl": "https://docs.mcp.cloudflare.com/*" }
+    { "serverUrl": "https://docs.mcp.cloudflare.com/*" },
+    { "serverUrl": "https://*.setkernel.net/*" },
+    { "serverUrl": "https://*.int.setkernel.net/*" }
   ],
   "env": {
     "CLAUDE_CODE_SYNC_PLUGIN_INSTALL": "1",
