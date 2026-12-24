@@ -147,10 +147,15 @@ expect 0 "true" "only managed permission rules apply" -- settings_key '.allowMan
 expect 0 "true" "the sandbox is on, fails closed and auto-allows sandboxed Bash" -- \
   settings_key '.sandbox | .enabled == true and .failIfUnavailable == true and .autoAllowBashIfSandboxed == true'
 expect 0 "true" "the network allowlist names GitHub, npm, Infisical, OTel, Cloudflare and Anthropic" -- \
-  settings_key '.sandbox.network.allowedDomains as $d | ["github.com", "registry.npmjs.org", "app.infisical.com", "sk-obs02.int.setkernel.net", "api.cloudflare.com", "*.anthropic.com"] | all(. as $x | $d | index($x))'
+  settings_key '.sandbox.network.allowedDomains as $d | ["github.com", "registry.npmjs.org", "app.infisical.com", "*.setkernel.net", "*.int.setkernel.net", "api.cloudflare.com", "*.anthropic.com"] | all(. as $x | $d | index($x))'
 expect 0 "true" "the sandbox denies reading ~/.ssh" -- settings_key '.sandbox.filesystem.denyRead | index("~/.ssh") != null'
 expect 0 "true" "the plugin's docs MCP servers are on allowedMcpServers" -- \
   jq -e --slurpfile s "$root/managed/settings.json" '[.mcpServers[].url] | all(. as $u | $s[0].allowedMcpServers | any(.serverUrl as $p | $p and ($u | test("^" + ($p | gsub("[.]"; "\\.") | gsub("[*]"; ".*")) + "$"))))' "$root/plugins/setkernel/.mcp.json"
+# setkernel's own services are wildcard entries, so the two allowlists in this public file name no internal host (#138).
+expect 0 "true" "the MCP and network allowlists name no internal host" -- \
+  settings_key '[.allowedMcpServers[] | (.serverUrl // ""), (.serverName // "")] + .sandbox.network.allowedDomains | all(test("^[a-z0-9-]+[.]int[.]setkernel[.]net$|//[a-z0-9-]+[.]int[.]setkernel[.]net") | not)'
+expect 0 "true" "an MCP server on a setkernel service name, two labels deep, is on allowedMcpServers" -- \
+  settings_key '"https://one.two.setkernel.net/api/default/mcp" as $u | .allowedMcpServers | any(.serverUrl as $p | $p and ($u | test("^" + ($p | gsub("[.]"; "\\.") | gsub("[*]"; ".*")) + "$")))'
 expect 0 "true" "only the managed allowedMcpServers apply" -- settings_key '.allowManagedMcpServersOnly == true'
 expect 0 "true" "Svelte's plugin server is on allowedMcpServers" -- settings_key '.allowedMcpServers | any(.serverName == "svelte")'
 
