@@ -17,7 +17,7 @@ Public on purpose so sessions and CI read it without credentials.
 # test:     bash tests/run.sh          (SHELL_UNDER_TEST=dash or "busybox sh" to try other shells)
 # generate: bin/generate               (rewrites the generated files; commit them with the change)
 # lint:     bin/generate --check
-#           shellcheck -S warning bin/generate plugins/setkernel/hooks/*.sh plugins/setkernel/skills/request-review/*.sh tests/run.sh
+#           shellcheck -S warning bin/generate bin/check-core-paste plugins/setkernel/hooks/*.sh plugins/setkernel/skills/request-review/*.sh tests/run.sh
 #           for f in .claude-plugin/marketplace.json plugins/setkernel/.claude-plugin/plugin.json plugins/setkernel/hooks/hooks.json managed/*.json policy/versions.json; do jq empty "$f"; done
 # plugin:   claude plugin validate .   (the only expected warning is the missing `version`)
 # try it:   a renamed copy (managed seats ignore --plugin-dir ./plugins/setkernel: the plugin is locked)
@@ -46,6 +46,8 @@ the Claude org console. No secrets or Infisical values are involved.
 - `managed/settings.base.json`: hand-edited part of the managed settings (`permissions.deny`,
   marketplaces, enabled plugins: ours plus the vendors' own Svelte and Better Auth plugins, first-party only).
 - `bin/generate`: builds the generated files below from those sources.
+- `bin/check-core-paste` and `.github/workflows/rules.yml`: a PR that changes `rules/core.md` names its `owner` paste issue
+  (`Paste: #N`); each new rules release on `main` is tagged `rules-<12 hex of its sha256>` with the digest in the message.
 - `tests/run.sh`: tests for the generator, the session hook, the verify gate, the D1 guard, the
   request-review helper.
 

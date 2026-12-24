@@ -1,0 +1,57 @@
+# The org rules release (#81).
+# - On a PR: a change to the core (rules/core.md, managed claudeMd) needs an open `owner` issue for
+#   Raghav's console paste, named in the PR body as `Paste: #N` (bin/check-core-paste).
+# - On main: each new rules/org-rules.md is tagged `rules-<first 12 hex of its sha256>`, an annotated tag
+#   whose message holds the full digest. hq's runs pin a tag and its digest and check both.
+name: rules
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  core-paste:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: A core change names its paste issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bin/check-core-paste "$BASE_SHA"
+
+  release-tag:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tag the rules release with its digest
+        run: |
+          (cd rules && sha256sum -c org-rules.sha256)
+          digest=$(cut -d' ' -f1 rules/org-rules.sha256)
+          tag="rules-$(printf '%s' "$digest" | cut -c1-12)"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+            echo "$tag already exists (rules unchanged); sha256 $digest"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$tag" -m "org-rules.md sha256 $digest"
+          git push origin "refs/tags/$tag"
+          echo "tagged $tag at $GITHUB_SHA; sha256 $digest"

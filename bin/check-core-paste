@@ -1,0 +1,40 @@
+#!/bin/sh
+# Fail a PR that changes the core rules (rules/core.md, which becomes managed claudeMd) without an
+# `owner` issue for Raghav's console paste (#81). The PR body names it on a line of its own:
+#
+#   Paste: #N                          (or Paste: setkernel/agent-plugins#N)
+#
+# The issue must be open in this repo and labelled `owner`.
+#
+# Usage: PR_BODY=<the PR description> bin/check-core-paste <base-ref>
+# Needs POSIX sh, git and gh (GH_TOKEN with read access to issues). REPO overrides setkernel/agent-plugins.
+set -eu
+
+[ $# -eq 1 ] || { echo "usage: PR_BODY=... bin/check-core-paste <base-ref>" >&2; exit 2; }
+base=$1
+repo=${REPO:-setkernel/agent-plugins}
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+
+if git diff --quiet "$base" -- rules/core.md; then
+  echo "core unchanged: no paste issue needed"
+  exit 0
+fi
+
+n=$(printf '%s\n' "${PR_BODY:-}" | tr -d '\r' |
+  sed -n "s|^[[:space:]]*Paste:[[:space:]]*\(${repo}\)\{0,1\}#\([0-9][0-9]*\)[[:space:]]*\$|\2|p" | head -n 1)
+if [ -z "$n" ]; then
+  echo "rules/core.md changed: it reaches sessions only through Raghav's console paste."
+  echo "File an issue labelled owner for the paste and name it in the PR body on a line of its own: Paste: #N"
+  exit 1
+fi
+
+if ! info=$(gh issue view "$n" --repo "$repo" --json state,labels \
+  --jq '[.state, ([.labels[].name] | index("owner") != null)] | @tsv' 2>&1); then
+  echo "could not read $repo#$n: $info"
+  exit 1
+fi
+case "$info" in
+  "OPEN	true") echo "core changed; the paste is tracked in $repo#$n" ;;
+  *) echo "$repo#$n must be an open issue labelled owner (state, owner label: $info)"; exit 1 ;;
+esac

@@ -51,6 +51,36 @@ expect 0 "org-rules.md: OK" "rules/org-rules.sha256 is the digest of rules/org-r
   sh -c "cd '$root/rules' && if command -v sha256sum >/dev/null; then sha256sum -c org-rules.sha256; else shasum -a 256 -c org-rules.sha256; fi"
 expect 0 "One more rule." "regenerating carries a core edit into org-rules.md" -- grep -F "One more rule." "$tmp/copy/rules/org-rules.md"
 expect 0 "" "the core rules stay within 1.5 KB" -- test "$(wc -c <"$root/rules/core.md")" -le 1536
+# A PR that changes the core names an open `owner` issue for the console paste (#81). A stub gh answers for
+# issue 7 (open, owner), 8 (open, no owner label) and 9 (closed, owner); git runs in a throwaway repo.
+mkdir -p "$tmp/paste/bin" "$tmp/paste/repo/bin" "$tmp/paste/repo/rules"
+cat >"$tmp/paste/bin/gh" <<'STUB'
+#!/bin/sh
+case "$3" in
+  7) printf 'OPEN\ttrue\n' ;;
+  8) printf 'OPEN\tfalse\n' ;;
+  9) printf 'CLOSED\ttrue\n' ;;
+  *) echo "Could not resolve to an issue with the number of $3." >&2; exit 1 ;;
+esac
+STUB
+chmod +x "$tmp/paste/bin/gh"
+cp "$root/bin/check-core-paste" "$tmp/paste/repo/bin/"
+cp "$root/rules/core.md" "$root/rules/index.md" "$tmp/paste/repo/rules/"
+git -C "$tmp/paste/repo" init -q
+git -C "$tmp/paste/repo" add -A
+git -C "$tmp/paste/repo" -c user.name=t -c user.email=t@example.com commit -qm base
+paste_check() { env PATH="$tmp/paste/bin:$PATH" PR_BODY="$1" $sh_cmd "$tmp/paste/repo/bin/check-core-paste" HEAD; }
+printf 'More index.\n' >>"$tmp/paste/repo/rules/index.md"
+expect 0 "core unchanged" "an index-only change needs no paste issue" -- paste_check ""
+printf 'One more rule.\n' >>"$tmp/paste/repo/rules/core.md"
+expect 1 "Paste: #N" "a core change without a paste issue fails" -- paste_check "Closes #1"
+expect 1 "Paste: #N" "a paste line inside other text does not count" -- paste_check "see Paste: #7 later"
+expect 0 "tracked in setkernel/agent-plugins#7" "a core change naming an open owner issue passes" -- paste_check "$(printf 'Closes #1\r\nPaste: #7\r\n')"
+expect 0 "tracked in setkernel/agent-plugins#7" "the long form of the issue passes" -- paste_check "Paste: setkernel/agent-plugins#7"
+expect 1 "must be an open issue labelled owner" "an issue without the owner label fails" -- paste_check "Paste: #8"
+expect 1 "must be an open issue labelled owner" "a closed paste issue fails" -- paste_check "Paste: #9"
+expect 1 "could not read" "an issue gh can't find fails" -- paste_check "Paste: #404"
+expect 1 "Paste: #N" "an issue in another repo does not count" -- paste_check "Paste: setkernel/hq#7"
 # A forceLoginOrgUUID placeholder never reaches the pasted file; a filled-in UUID does.
 expect 1 "" "managed/settings.json holds no REPLACE_WITH_ placeholder" -- grep -q REPLACE_WITH_ "$root/managed/settings.json"
 jq '.forceLoginOrgUUID = "00000000-0000-0000-0000-000000000000"' "$root/managed/settings.base.json" >"$tmp/copy/managed/settings.base.json"
