@@ -225,6 +225,9 @@ blocks; hq's `assign.yml` sets it for issue and changes runs.
 - **Where to**: OTLP/HTTP JSON to the endpoint Claude Code's own telemetry uses (`/v1/logs` under
   `OTEL_EXPORTER_OTLP_ENDPOINT`, sk-obs01), with `service.name` `claude-code`. It sends only while
   `CLAUDE_CODE_ENABLE_TELEMETRY=1` and `OTEL_LOGS_EXPORTER=otlp`, as the managed `env` sets them.
+  Claude Code removes `OTEL_*` variables from a hook's environment, so the hook reads them from the
+  `env` block of the cached server-managed settings (`remote-settings.json`), else of the user's
+  `settings.json`.
   The snapshot moves on only once the collector accepts the event, so a change made off the network
   is sent with the next one. Needs `jq` and `curl`; without them it does nothing.
 
