@@ -176,7 +176,6 @@
     "enabled": true,
     "failIfUnavailable": true,
     "autoAllowBashIfSandboxed": true,
-    "allowUnsandboxedCommands": true,
     "network": {
       "allowedDomains": [
         "github.com",
@@ -232,14 +231,16 @@
     "svelte": {
       "source": {
         "source": "github",
-        "repo": "sveltejs/ai-tools"
+        "repo": "sveltejs/ai-tools",
+        "ref": "0b1b4fca5d3000b15ca0c05ae6528b419f3f108b"
       },
       "autoUpdate": true
     },
     "better-auth-agent-skills": {
       "source": {
         "source": "github",
-        "repo": "better-auth/skills"
+        "repo": "better-auth/skills",
+        "ref": "20c9e88a5c007461a703f1c213572b073196113e"
       },
       "autoUpdate": true
     }
@@ -251,7 +252,7 @@
   },
   "forceRemoteSettingsRefresh": true,
   "autoUpdatesChannel": "latest",
-  "requiredMinimumVersion": "2.1.295",
+  "requiredMinimumVersion": "2.1.345",
   "syncClaudeAiSkills": false,
   "syncClaudeAiPlugins": false,
   "cleanupPeriodDays": 365,

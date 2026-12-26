@@ -113,7 +113,7 @@ expect 0 "Native Apple apps are exempt" "claudeMd exempts native Apple apps from
 
 # The version pin and console locks from the #23 research amendments.
 settings_key() { jq -e "$1" "$root/managed/settings.json"; }
-expect 0 '"2.1.295"' "requiredMinimumVersion pins 2.1.295" -- settings_key .requiredMinimumVersion
+expect 0 '"2.1.345"' "requiredMinimumVersion pins 2.1.345" -- settings_key .requiredMinimumVersion
 expect 1 "" "the update-only minimumVersion is gone" -- settings_key 'has("minimumVersion")'
 expect 0 '"latest"' "the update channel can reach the required minimum" -- settings_key .autoUpdatesChannel
 expect 0 "true" "claude.ai skills do not sync" -- settings_key ".syncClaudeAiSkills == false"
@@ -138,6 +138,9 @@ expect 0 "true" "Svelte's official plugin is enabled from sveltejs/ai-tools" -- 
   settings_key '.extraKnownMarketplaces.svelte.source.repo == "sveltejs/ai-tools" and .enabledPlugins["svelte@svelte"] == true'
 expect 0 "true" "Better Auth's official skills are enabled from better-auth/skills" -- \
   settings_key '.extraKnownMarketplaces["better-auth-agent-skills"].source.repo == "better-auth/skills" and .enabledPlugins["auth-skills@better-auth-agent-skills"] == true'
+# A vendor's new commit reaches no machine until a PR here moves the pin; only our own marketplace follows a branch.
+expect 0 "true" "every third-party marketplace is pinned to a full commit SHA" -- \
+  settings_key '.extraKnownMarketplaces | del(.setkernel) | all(.[]; (.source.ref // "") | test("^[0-9a-f]{40}$"))'
 expect 0 "true" "the plugin serves the Better Auth and Cloudflare docs MCP servers" -- \
   jq -e '.mcpServers["better-auth-docs"].url == "https://mcp.better-auth.com/mcp" and .mcpServers["cloudflare-docs"].url == "https://docs.mcp.cloudflare.com/mcp"' "$root/plugins/setkernel/.mcp.json"
 # Hardening (#103: #89, #90): bypass mode off, only listed MCP servers, the OS sandbox with a network
@@ -148,6 +151,8 @@ expect 0 "true" "the sandbox is on, fails closed and auto-allows sandboxed Bash"
   settings_key '.sandbox | .enabled == true and .failIfUnavailable == true and .autoAllowBashIfSandboxed == true'
 expect 0 "true" "the network allowlist names GitHub, npm, Infisical, OTel, Cloudflare and Anthropic" -- \
   settings_key '.sandbox.network.allowedDomains as $d | ["github.com", "registry.npmjs.org", "app.infisical.com", "*.setkernel.net", "*.int.setkernel.net", "api.cloudflare.com", "*.anthropic.com"] | all(. as $x | $d | index($x))'
+# A managed true beats a run's own --settings false, so the key stays unset and the default (true) applies.
+expect 0 "true" "allowUnsandboxedCommands is left to its default" -- settings_key '.sandbox | has("allowUnsandboxedCommands") | not'
 expect 0 "true" "the sandbox denies reading ~/.ssh" -- settings_key '.sandbox.filesystem.denyRead | index("~/.ssh") != null'
 expect 0 "true" "the plugin's docs MCP servers are on allowedMcpServers" -- \
   jq -e --slurpfile s "$root/managed/settings.json" '[.mcpServers[].url] | all(. as $u | $s[0].allowedMcpServers | any(.serverUrl as $p | $p and ($u | test("^" + ($p | gsub("[.]"; "\\.") | gsub("[*]"; ".*")) + "$"))))' "$root/plugins/setkernel/.mcp.json"
