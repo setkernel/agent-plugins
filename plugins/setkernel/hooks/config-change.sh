@@ -15,11 +15,23 @@
 # Sends OTLP/HTTP JSON to the endpoint Claude Code's own telemetry uses (OTEL_EXPORTER_OTLP_LOGS_ENDPOINT,
 # else OTEL_EXPORTER_OTLP_ENDPOINT + /v1/logs), only while CLAUDE_CODE_ENABLE_TELEMETRY=1 and
 # OTEL_LOGS_EXPORTER is otlp. It sends no OTEL_EXPORTER_OTLP_HEADERS: the org collector takes none.
+# Claude Code removes the OTEL_* variables from a hook's environment, so without OTEL_LOGS_EXPORTER they come
+# from the `env` block of the cached server-managed settings (remote-settings.json), else of the user's
+# settings.json (agent VMs).
 # Blocks nothing: every path exits 0, and it prints nothing. POSIX sh; needs jq and curl, else does nothing.
 mode=${1:-change}
 exec >/dev/null 2>&1
 
 [ "${CLAUDE_CODE_ENABLE_TELEMETRY:-}" = 1 ] || exit 0
+command -v jq && command -v curl || exit 0
+if [ -z "${OTEL_LOGS_EXPORTER:-}" ]; then
+  # One file's block, never a mix: a user's per-signal endpoint must not override the org's collector.
+  for f in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/remote-settings.json" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"; do
+    vars=$(jq -r '.env // {} | select(.OTEL_LOGS_EXPORTER) | to_entries[]
+      | select(.key | test("^OTEL_[A-Z_]+$")) | "\(.key)=\(.value | tostring | @sh)"' "$f") && [ -n "$vars" ] &&
+      { eval "$vars"; break; }
+  done
+fi
 case ,${OTEL_LOGS_EXPORTER:-}, in *,otlp,*) ;; *) exit 0 ;; esac
 case ${OTEL_EXPORTER_OTLP_LOGS_PROTOCOL:-${OTEL_EXPORTER_OTLP_PROTOCOL:-http/protobuf}} in grpc) exit 0 ;; esac
 url=${OTEL_EXPORTER_OTLP_LOGS_ENDPOINT:-}
@@ -27,7 +39,6 @@ if [ -z "$url" ]; then
   [ -n "${OTEL_EXPORTER_OTLP_ENDPOINT:-}" ] || exit 0
   url=${OTEL_EXPORTER_OTLP_ENDPOINT%/}/v1/logs
 fi
-command -v jq && command -v curl || exit 0
 
 state=${CLAUDE_PLUGIN_DATA:-${TMPDIR:-/tmp}/setkernel}/config-change
 mkdir -p "$state" || exit 0
