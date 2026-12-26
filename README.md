@@ -15,7 +15,7 @@ from `main`; every merge needs Raghav's code-owner approval.
 | `plugins/setkernel/` | The org plugin: skills `verify`, `review-blockers`, `ship-pr`, `request-review`; subagents `explorer`, `reviewer`; POSIX-shell hooks: `SessionStart` session context, the git guard (`PreToolUse` on Bash, see below), a `PreToolUse` guard that denies remote D1 writes (always on: it has no env switch), the opt-in `Stop` verify gate and the `ConfigChange` settings-change audit; `.mcp.json`: the vendor-hosted, account-free docs MCP servers no vendor plugin ships alone, Better Auth's and Cloudflare's (#116; servers that act on an account stay out). `plugin.json` has no `version`, so every commit on `main` is a release. |
 | `rules/core.md`, `rules/index.md` | **The sources of the org rules** (#81). The core (at most 1.5 KB) is `claudeMd` in the managed settings; the index is printed into every session by the plugin's SessionStart hook and names the procedure skills (`tracking`, `filing`, `merging`, `signing`, `version-holds`, `fonts`). A repo's `AGENTS.md` header links to setkernel/hq's `docs/repo-standard.md`, not to these files. |
 | `rules/org-rules.md`, `rules/org-rules.sha256` | Generated. The core plus the index, the rules seat runs and the Lead read, and its content digest (`sha256sum -c` in `rules/`). |
-| `managed/settings.base.json` | Hand-edited part of the server-managed settings: the org `permissions.deny` list, the marketplaces and enabled plugins (ours, plus Svelte's official plugin from `sveltejs/ai-tools` and Better Auth's official skills from `better-auth/skills`, #116), org-only hooks (`allowManagedHooksOnly`), merging with the VMs' policy file (`managedSourcesBehavior: "merge"`), login, update and retention policy, and the Claude Code telemetry `env` (metrics, events and traces by OTLP to sk-obs02's collector, which feeds OpenObserve; content redacted; setkernel/hq#90). |
+| `managed/settings.base.json` | Hand-edited part of the server-managed settings: the org `permissions.deny` list, the marketplaces and enabled plugins (ours, plus Svelte's official plugin from `sveltejs/ai-tools` and Better Auth's official skills from `better-auth/skills`, #116; both pinned to a reviewed commit), org-only hooks (`allowManagedHooksOnly`), merging with the VMs' policy file (`managedSourcesBehavior: "merge"`), login, update and retention policy, and the Claude Code telemetry `env` (metrics, events and traces by OTLP to sk-obs02's collector, which feeds OpenObserve; content redacted; setkernel/hq#90). |
 | `managed/settings.json` | Generated. The draft JSON Raghav pastes into the Claude org console (server-managed settings). |
 | `bin/generate` | The generator (POSIX sh + `jq`). |
 | `bin/check-core-paste`, `.github/workflows/rules.yml` | The rules release (#81). On a PR, a change to `rules/core.md` fails unless the body names an open `owner` issue for the console paste (`Paste: #N`). On `main`, each new `rules/org-rules.md` gets an annotated tag `rules-<first 12 hex of its sha256>` whose message holds the full digest; hq's runs pin a tag and its digest. |
@@ -68,11 +68,17 @@ git guard covers only the git commands a text rule can't pin down. The other hoo
   Side effects: it also blocks `/goal`, hooks in agent frontmatter and in a project's settings, and
   narrows `statusLine` to the managed settings. This plugin's hooks still run; a hook from a
   GitHub-sourced mod does not, nor does a user-scope hook.
-- **Version pin**: `requiredMinimumVersion` 2.1.295 stops an older Claude Code from starting
+- **Vendor marketplaces are pinned**: the Svelte and Better Auth entries set `ref` to a full commit SHA (needs
+  2.1.324 or later), so a vendor's new commit reaches nobody until a PR here moves the SHA. Both list their plugin
+  by relative path, so the pin covers the plugin's files; check that again when moving it. It does not cover what a
+  plugin runs from elsewhere: Svelte's MCP server is `npx -y @sveltejs/mcp`, unpinned. Svelte's plugin sets a
+  `version`, so a new pin reaches an installed copy only if that version changed too.
+- **Version pin**: `requiredMinimumVersion` 2.1.345 stops an older Claude Code from starting
   (`minimumVersion` only limits updates). `autoUpdatesChannel` is `latest`, because `stable` still
-  resolved to 2.1.292, below the minimum. A seat below 2.1.295 has to update by hand once. The
+  resolved to 2.1.292, below the minimum. A seat below 2.1.345 has to update by hand once. 2.1.345 is what auto
+  mode needs from 16 February 2027. The
   Homebrew `claude-code` cask tracks stable and ignores `autoUpdatesChannel`, so it can't reach
-  2.1.295 until stable does, and a Mac on it stops starting: before pasting the settings, switch
+  2.1.345 until stable does, and a Mac on it stops starting: before pasting the settings, switch
   those Macs to the `claude-code@latest` cask (`brew uninstall --cask claude-code && brew install
   --cask claude-code@latest`). There is no `requiredMaximumVersion` yet: no Claude Code hold
   exists, so Raghav sets one if he wants it.
@@ -95,8 +101,9 @@ Rules that match command text are a speed bump. The OS sandbox is a wall, so eve
 - **`sandbox`**: Bash commands run in the OS sandbox (Seatbelt on macOS, bubblewrap and socat on Linux).
   `failIfUnavailable` stops the session instead of running unsandboxed when the sandbox can't start.
   `autoAllowBashIfSandboxed` runs sandboxed commands without a prompt, because the sandbox bounds them.
-  `allowUnsandboxedCommands` lets a command that needs to run outside the sandbox ask first, through the normal
-  permission prompt. Nothing runs outside it without asking.
+  `allowUnsandboxedCommands` is left at its default, `true`: Claude can ask to retry a command outside the sandbox,
+  which goes through permissions (a prompt in Manual mode; auto mode's classifier can approve it). Don't write the
+  default here: a managed `true` can't be turned off by a run's `--settings`, and unattended runs pass `false`.
 - **`sandbox.network.allowedDomains`**: sandboxed commands reach only GitHub, the package registries (npm, Yarn,
   PyPI, crates.io, Go, Packagist), Infisical, the OTel collector, Cloudflare's API, Anthropic and the two docs MCP hosts.
   A command that needs another host prompts for it.
