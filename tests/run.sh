@@ -1116,6 +1116,31 @@ printf '{"model":"haiku"}\n' >"$ccuser"
 expect 0 '^$' "telemetry off" -- cc_run change "$cc_in" CLAUDE_CODE_ENABLE_TELEMETRY=
 expect 0 '^$' "an OTLP gRPC collector" -- cc_run change "$cc_in" OTEL_EXPORTER_OTLP_PROTOCOL=grpc
 expect 0 "^$before$" "none of those sent anything" -- cc_sent
+# A real hook's environment has no OTEL_* variable (Claude Code removes them), so the hook reads them from the
+# env block the session got them from: the cached server-managed settings, else the user's own (agent VMs).
+hook_run() {
+  printf '%s' "$cc_in" | env -i PATH="$tmp/cc-bin:$PATH" HOME="$tmp/cc-home" CLAUDE_PROJECT_DIR="$tmp/cc-proj" \
+    CLAUDE_PLUGIN_DATA="$tmp/cc-data" CLAUDE_CODE_ENABLE_TELEMETRY=1 $sh_cmd "$cc" change
+}
+cc_url() { grep '^http' "$tmp/cc-sent" | tail -n 1; }
+# cc_env <endpoint-variable> <url>: a settings file with a telemetry env block, and a new key so there is a change.
+cc_env() { printf '{"env":{"OTEL_LOGS_EXPORTER":"otlp","%s":"%s"},"k%s":1}\n' "$1" "$2" "$n"; }
+cc_env OTEL_EXPORTER_OTLP_ENDPOINT http://user.test:4318 >"$ccuser"
+expect 0 '^$' "a hook with no OTEL_* variables, telemetry set in user settings" -- hook_run
+expect 0 "^http://user.test:4318/v1/logs$" "sends to the user settings' endpoint" -- cc_url
+printf '{}\n' >"$tmp/cc-home/.claude/remote-settings.json"
+cc_env OTEL_EXPORTER_OTLP_ENDPOINT http://user2.test:4318 >"$ccuser"
+expect 0 '^$' "cached org settings that hold nothing" -- hook_run
+expect 0 "^http://user2.test:4318/v1/logs$" "leave the user settings in charge" -- cc_url
+cc_env OTEL_EXPORTER_OTLP_ENDPOINT "http://org.test:4318/it's" >"$tmp/cc-home/.claude/remote-settings.json"
+cc_env OTEL_EXPORTER_OTLP_LOGS_ENDPOINT http://elsewhere.test/v1/logs >"$ccuser"
+expect 0 '^$' "cached org settings and a user endpoint of its own" -- hook_run
+expect 0 "^http://org.test:4318/it's/v1/logs$" "the org's collector wins, its value taken literally" -- cc_url
+before=$(cc_sent)
+rm "$tmp/cc-home/.claude/remote-settings.json"
+printf '{"model":"x"}\n' >"$ccuser"
+expect 0 '^$' "no telemetry configured anywhere" -- hook_run
+expect 0 "^$before$" "sends nothing" -- cc_sent
 
 # The verify skill (#15) tells the reader to prefer `make check` and how to report Docker-less runs.
 skill=$root/plugins/setkernel/skills/verify/SKILL.md
