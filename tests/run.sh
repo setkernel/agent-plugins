@@ -3,10 +3,11 @@
 # Usage: tests/run.sh            (set SHELL_UNDER_TEST=dash or "busybox sh" to try other shells)
 set -eu
 
-# sk-agent runs export SETKERNEL_GUARD_NO_PUSH=1; the guard tests must not inherit it (hook_on sets it where wanted).
-unset SETKERNEL_GUARD_NO_PUSH
-
 root=$(cd "$(dirname "$0")/.." && pwd)
+# Runs export the hooks' switches (sk-agent: SETKERNEL_GUARD_NO_PUSH=1 and both SETKERNEL_CHECK_*), and a caller may set
+# SETKERNEL_VERIFY_GATE, _CMD or _GATE_MAX. Inherited, they turn hooks on or change them under tests that expect the
+# default, so unset every SETKERNEL_* a hook reads; a test that needs one sets it on its own command.
+for v in $(cat "$root"/plugins/setkernel/hooks/*.sh | grep -o 'SETKERNEL_[A-Z_]*' | sort -u); do unset "$v"; done
 sh_cmd=${SHELL_UNDER_TEST:-sh}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT INT TERM
