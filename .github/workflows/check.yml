@@ -30,3 +30,16 @@ jobs:
         run: shellcheck -S warning bin/generate bin/check-core-paste plugins/setkernel/hooks/*.sh plugins/setkernel/skills/request-review/*.sh tests/run.sh
       - name: JSON is valid
         run: for f in .claude-plugin/marketplace.json plugins/setkernel/.claude-plugin/plugin.json plugins/setkernel/hooks/hooks.json managed/*.json policy/versions.json; do jq empty "$f"; done
+
+  # The hooks run on people's Macs too, where /bin/sh is bash 3.2 in POSIX mode and sed, awk, tr and
+  # find are the BSD tools (#148). The tests run there under the runner's own /bin/sh (SHELL_UNDER_TEST
+  # unset); the drift, ShellCheck and JSON checks above don't depend on the OS.
+  test-macos:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Shell and tools under test
+        run: /bin/sh --version | head -n 1; command -v jq make git node awk sed
+      - name: Tests (macOS /bin/sh, BSD tools)
+        run: bash tests/run.sh

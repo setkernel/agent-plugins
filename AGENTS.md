@@ -24,7 +24,8 @@ Public on purpose so sessions and CI read it without credentials.
 #           d=$(mktemp -d) && cp -R plugins/setkernel "$d/" && jq '.name = "setkernel-try"' plugins/setkernel/.claude-plugin/plugin.json >"$d/setkernel/.claude-plugin/plugin.json" && claude --plugin-dir "$d/setkernel"
 ```
 CI (`.github/workflows/check.yml`) runs the tests, the drift check, ShellCheck and the JSON check
-on every PR and push to `main`.
+on every PR and push to `main`. It runs the tests on both systems: `ubuntu-latest` (dash, GNU tools) and
+`macos-latest` (its `/bin/sh` is bash 3.2, BSD tools), so a hook that breaks on a Mac fails CI.
 
 ## Deploy
 No deploy workflow. Merging to `main` is the release: `plugin.json` has no `version`, so every
