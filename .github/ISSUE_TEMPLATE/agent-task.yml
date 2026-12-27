@@ -1,34 +1,36 @@
 name: Agent task
-description: Work for the dev VM agents. Assigned automatically unless you pick someone.
-labels: ["agent-ready"]
+description: "Work for an agent. The Lead or Raghav releases it to an agent once it has all four headings; don't add a label yourself."
 body:
-  - type: dropdown
-    id: type
-    attributes:
-      label: Type
-      options:
-        - Code
-        - Research / docs
-    validations:
-      required: true
   - type: textarea
-    id: goal
+    id: why
     attributes:
-      label: Goal
-      description: What should be true when this is done?
+      label: Why
+      description: The problem or need, and what it costs today.
     validations:
       required: true
   - type: textarea
     id: acceptance
     attributes:
       label: Acceptance criteria
-      description: Checklist the reviewer will verify.
+      description: "One checkbox per item. Each names its proof: a command and the result it should give, a screenshot, or a live check."
       value: |
-        - [ ]
+        - [ ] … Proof:
     validations:
       required: true
   - type: textarea
-    id: notes
+    id: files
     attributes:
-      label: Notes / pointers
-      description: Files, links, constraints, things not to touch.
+      label: Files likely touched
+      description: The files or folders the change should stay within.
+    validations:
+      required: true
+  - type: dropdown
+    id: risk
+    attributes:
+      label: Risk class
+      description: "owner when the change touches an owner path (the list is in setkernel/hq workers/gate/src/rule.ts); normal otherwise."
+      options:
+        - normal
+        - owner
+    validations:
+      required: true
