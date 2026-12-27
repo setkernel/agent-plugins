@@ -1338,9 +1338,11 @@ else
   echo "# skip: check-evidence needs node"
 fi
 
-# The suite passes with SETKERNEL_GUARD_NO_PUSH=1 in its environment (as in sk-agent runs). One nested run, not recursive.
+# The suite passes with the hooks' switches in its environment (as in sk-agent runs). One nested run, not recursive.
+# ev_on: the variable that turns the transcript-check hook on, read from its own "|| exit 0" line.
 if [ -z "${SETKERNEL_TESTS_NESTED:-}" ]; then
-  expect 0 "passed" "the suite passes with SETKERNEL_GUARD_NO_PUSH=1 inherited" -- env SETKERNEL_TESTS_NESTED=1 SETKERNEL_GUARD_NO_PUSH=1 $sh_cmd "$root/tests/run.sh"
+  ev_on=$(sed -n 's/^\[ -n "\${\(SETKERNEL_[A-Z_]*\):-}" \] || exit 0$/\1/p' "$ev")
+  expect 0 "passed" "the suite passes with SETKERNEL_GUARD_NO_PUSH=1 and the other switches inherited" -- env SETKERNEL_TESTS_NESTED=1 SETKERNEL_GUARD_NO_PUSH=1 "$ev_on=$tmp/nested-tries" SETKERNEL_VERIFY_CMD=false $sh_cmd "$root/tests/run.sh"
 fi
 
 echo "$((n - failures))/$n passed"
