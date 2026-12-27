@@ -1,5 +1,5 @@
 #!/bin/sh
-# Tests for bin/generate, the session hook, the verify gate, the D1 guard, the settings-change audit and the request-review skill. POSIX sh; needs jq for the generator tests.
+# Tests for bin/generate, the session hook, the git guard, the verify gate, the D1 guard, the transcript-check hook, the settings-change audit, the request-review skill and bin/check-core-paste. POSIX sh; needs jq for the generator tests.
 # Usage: tests/run.sh            (set SHELL_UNDER_TEST=dash or "busybox sh" to try other shells)
 set -eu
 
