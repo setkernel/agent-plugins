@@ -34,10 +34,12 @@ commit on `main` reaches every seat that has the plugin installed, through plugi
 the Claude org console. No secrets or Infisical values are involved.
 
 ## Layout
-- `plugins/setkernel/`: the plugin: `skills/` (`verify`, `review-blockers`, `ship-pr`, and
-  `request-review` with its POSIX-sh helper), `agents/` (`explorer`, `reviewer`), `hooks/` (POSIX
-  sh: the `SessionStart` context hook, `git-guard.sh`, the `PreToolUse` git guard, `d1-guard.sh`,
-  the always-on `PreToolUse` D1 guard, the opt-in `Stop` verify gate, and the opt-in `Stop`
+- `plugins/setkernel/`: the plugin: `skills/` (`verify`, `review-blockers`, `ship-pr`,
+  `request-review` with its POSIX-sh helper, and the procedure skills `tracking`, `filing`, `merging`,
+  `signing`, `version-holds`, `fonts`), `agents/` (`explorer`, `reviewer`), `hooks/` (POSIX sh:
+  `session-context.sh`, the `SessionStart` context hook; `git-guard.sh`, the `PreToolUse` git guard;
+  `d1-guard.sh`, the always-on `PreToolUse` D1 guard; `config-change.sh`, the `ConfigChange`
+  settings-change audit; `verify-gate.sh`, the opt-in `Stop` verify gate; and the opt-in `Stop`
   check-evidence hook, with its `check-evidence.mjs`).
 - `plugins/setkernel/.mcp.json`: vendor-hosted docs MCP servers only (Better Auth, Cloudflare Docs), no account, no
   write access (#116). On the VMs `strictPluginOnlyCustomization` loads MCP servers only from plugins, so a repo's
@@ -50,8 +52,9 @@ the Claude org console. No secrets or Infisical values are involved.
 - `bin/generate`: builds the generated files below from those sources.
 - `bin/check-core-paste` and `.github/workflows/rules.yml`: a PR that changes `rules/core.md` names its `owner` paste issue
   (`Paste: #N`); each new rules release on `main` is tagged `rules-<12 hex of its sha256>` with the digest in the message.
-- `tests/run.sh`: tests for the generator, the session hook, the verify gate, the D1 guard, the
-  request-review helper.
+- `tests/run.sh`: tests for the generator, the session hook, the git guard, the verify gate, the D1
+  guard, the transcript-check hook, the settings-change audit, the request-review helper and
+  `bin/check-core-paste`.
 
 ## Traps and don't-touch
 - Generated, never edit by hand: `managed/settings.json`, `rules/org-rules.md` (core plus index, which hq's runs fetch),

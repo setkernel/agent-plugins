@@ -7,7 +7,7 @@
     {
       "name": "setkernel",
       "source": "./plugins/setkernel",
-      "description": "Org-wide skills (verify, review-blockers, ship-pr, request-review), subagents (explorer, reviewer) and shell-only hooks."
+      "description": "Org skills (checks, reviews, pull requests and the org rules' procedures), subagents and shell-only hooks."
     }
   ]
 }
