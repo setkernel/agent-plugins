@@ -18,12 +18,14 @@ Public on purpose so sessions and CI read it without credentials.
 # generate: bin/generate               (rewrites the generated files; commit them with the change)
 # lint:     bin/generate --check
 #           shellcheck -S warning bin/generate bin/check-core-paste plugins/setkernel/hooks/*.sh plugins/setkernel/skills/request-review/*.sh tests/run.sh
-#           for f in .claude-plugin/marketplace.json plugins/setkernel/.claude-plugin/plugin.json plugins/setkernel/hooks/hooks.json managed/*.json policy/versions.json; do jq empty "$f"; done
-# plugin:   claude plugin validate .   (the only expected warning is the missing `version`)
+#           for f in .claude-plugin/marketplace.json plugins/setkernel/.claude-plugin/plugin.json plugins/setkernel/hooks/hooks.json plugins/setkernel/.mcp.json managed/*.json policy/versions.json; do jq empty "$f"; done
+# plugin:   claude plugin validate . && claude plugin validate plugins/setkernel
+#           (the root checks only the marketplace manifest, the plugin path its skills, agents and hooks;
+#           the only expected warning is the missing `version`)
 # try it:   a renamed copy (managed seats ignore --plugin-dir ./plugins/setkernel: the plugin is locked)
 #           d=$(mktemp -d) && cp -R plugins/setkernel "$d/" && jq '.name = "setkernel-try"' plugins/setkernel/.claude-plugin/plugin.json >"$d/setkernel/.claude-plugin/plugin.json" && claude --plugin-dir "$d/setkernel"
 ```
-CI (`.github/workflows/check.yml`) runs the tests, the drift check, ShellCheck and the JSON check
+CI (`.github/workflows/check.yml`) runs the tests, the drift check, ShellCheck, the JSON check and both plugin validations
 on every PR and push to `main`.
 
 ## Deploy
