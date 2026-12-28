@@ -12,16 +12,16 @@ from `main`; every merge needs Raghav's code-owner approval.
 | Path | What it is |
 | --- | --- |
 | `.claude-plugin/marketplace.json` | The `setkernel` marketplace. It lists one plugin. |
-| `plugins/setkernel/` | The org plugin: skills `verify`, `review-blockers`, `ship-pr`, `request-review`; subagents `explorer`, `reviewer`; POSIX-shell hooks: `SessionStart` session context, the git guard (`PreToolUse` on Bash, see below), a `PreToolUse` guard that denies remote D1 writes (always on: it has no env switch), the opt-in `Stop` verify gate and the `ConfigChange` settings-change audit; `.mcp.json`: the vendor-hosted, account-free docs MCP servers no vendor plugin ships alone, Better Auth's and Cloudflare's (#116; servers that act on an account stay out). `plugin.json` has no `version`, so every commit on `main` is a release. |
+| `plugins/setkernel/` | The org plugin: skills `verify`, `review-blockers`, `ship-pr`, `request-review`, and the procedure skills `tracking`, `filing`, `merging`, `signing`, `version-holds`, `fonts`; subagents `explorer`, `reviewer`; POSIX-shell hooks: `session-context.sh` (`SessionStart` session context), `git-guard.sh` (the git guard, `PreToolUse` on Bash, see below), `d1-guard.sh` (a `PreToolUse` guard that denies remote D1 writes; always on: it has no env switch), `verify-gate.sh` (the opt-in `Stop` verify gate), the opt-in `Stop` transcript check (see below) and `config-change.sh` (the `ConfigChange` settings-change audit); `.mcp.json`: the vendor-hosted, account-free docs MCP servers no vendor plugin ships alone, Better Auth's and Cloudflare's (#116; servers that act on an account stay out). `plugin.json` has no `version`, so every commit on `main` is a release. |
 | `rules/core.md`, `rules/index.md` | **The sources of the org rules** (#81). The core (at most 1.5 KB) is `claudeMd` in the managed settings; the index is printed into every session by the plugin's SessionStart hook and names the procedure skills (`tracking`, `filing`, `merging`, `signing`, `version-holds`, `fonts`). A repo's `AGENTS.md` header links to setkernel/hq's `docs/repo-standard.md`, not to these files. |
 | `rules/org-rules.md`, `rules/org-rules.sha256` | Generated. The core plus the index, the rules seat runs and the Lead read, and its content digest (`sha256sum -c` in `rules/`). |
 | `managed/settings.base.json` | Hand-edited part of the server-managed settings: the org `permissions.deny` list, the marketplaces and enabled plugins (ours, plus Svelte's official plugin from `sveltejs/ai-tools` and Better Auth's official skills from `better-auth/skills`, #116; both pinned to a reviewed commit), org-only hooks (`allowManagedHooksOnly`), merging with the VMs' policy file (`managedSourcesBehavior: "merge"`), login, update and retention policy, and the Claude Code telemetry `env` (metrics, events and traces by OTLP to sk-obs02's collector, which feeds OpenObserve; content redacted; setkernel/hq#90). |
 | `managed/settings.json` | Generated. The draft JSON Raghav pastes into the Claude org console (server-managed settings). |
 | `bin/generate` | The generator (POSIX sh + `jq`). |
 | `bin/check-core-paste`, `.github/workflows/rules.yml` | The rules release (#81). On a PR, a change to `rules/core.md` fails unless the body names an open `owner` issue for the console paste (`Paste: #N`). On `main`, each new `rules/org-rules.md` gets an annotated tag `rules-<first 12 hex of its sha256>` whose message holds the full digest; hq's runs pin a tag and its digest. |
-| `policy/versions.json` | **The one source of the org version holds** (TypeScript, PHPCS, …). |
+| `policy/versions.json` | **The one source of the org version holds** (today one: `phpcs-3`, PHP_CodeSniffer stays on 3.x). |
 | `plugins/setkernel/policy/holds.md`, `plugins/setkernel/policy/index.md` | Generated. The holds as text and a copy of the rules index; the plugin's SessionStart hook prints both into every Claude session. |
-| `tests/run.sh` | Tests for the generator, the session hook, the verify gate, the D1 guard, the settings-change audit and the request-review skill. |
+| `tests/run.sh` | Tests for the generator, the session hook, the git guard, the verify gate, the D1 guard, the transcript-check hook, the settings-change audit, the request-review skill and `bin/check-core-paste`. |
 
 In Claude Code the plugin's components are namespaced: `/setkernel:verify`, `setkernel:reviewer`.
 
@@ -230,7 +230,7 @@ blocks; hq's `assign.yml` sets it for issue and changes runs.
   32-bit hash of its value, never the value. The first time SessionStart sees a file it only takes
   the snapshot. Nothing is logged when no key changed, so two open sessions log a change once.
 - **Where to**: OTLP/HTTP JSON to the endpoint Claude Code's own telemetry uses (`/v1/logs` under
-  `OTEL_EXPORTER_OTLP_ENDPOINT`, sk-obs01), with `service.name` `claude-code`. It sends only while
+  `OTEL_EXPORTER_OTLP_ENDPOINT`, the collector `managed/settings.base.json` names), with `service.name` `claude-code`. It sends only while
   `CLAUDE_CODE_ENABLE_TELEMETRY=1` and `OTEL_LOGS_EXPORTER=otlp`, as the managed `env` sets them.
   Claude Code removes `OTEL_*` variables from a hook's environment, so the hook reads them from the
   `env` block of the cached server-managed settings (`remote-settings.json`), else of the user's

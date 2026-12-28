@@ -18,12 +18,14 @@ Public on purpose so sessions and CI read it without credentials.
 # generate: bin/generate               (rewrites the generated files; commit them with the change)
 # lint:     bin/generate --check
 #           shellcheck -S warning bin/generate bin/check-core-paste plugins/setkernel/hooks/*.sh plugins/setkernel/skills/request-review/*.sh tests/run.sh
-#           for f in .claude-plugin/marketplace.json plugins/setkernel/.claude-plugin/plugin.json plugins/setkernel/hooks/hooks.json managed/*.json policy/versions.json; do jq empty "$f"; done
-# plugin:   claude plugin validate .   (the only expected warning is the missing `version`)
+#           for f in .claude-plugin/marketplace.json plugins/setkernel/.claude-plugin/plugin.json plugins/setkernel/hooks/hooks.json plugins/setkernel/.mcp.json managed/*.json policy/versions.json; do jq empty "$f"; done
+# plugin:   claude plugin validate . && claude plugin validate plugins/setkernel
+#           (the root checks only the marketplace manifest, the plugin path its skills, agents and hooks;
+#           the only expected warning is the missing `version`)
 # try it:   a renamed copy (managed seats ignore --plugin-dir ./plugins/setkernel: the plugin is locked)
 #           d=$(mktemp -d) && cp -R plugins/setkernel "$d/" && jq '.name = "setkernel-try"' plugins/setkernel/.claude-plugin/plugin.json >"$d/setkernel/.claude-plugin/plugin.json" && claude --plugin-dir "$d/setkernel"
 ```
-CI (`.github/workflows/check.yml`) runs the tests, the drift check, ShellCheck and the JSON check
+CI (`.github/workflows/check.yml`) runs the tests, the drift check, ShellCheck, the JSON check and both plugin validations
 on every PR and push to `main`. It runs the tests on both systems: `ubuntu-latest` (dash, GNU tools) and
 `macos-latest` (its `/bin/sh` is bash 3.2, BSD tools), so a hook that breaks on a Mac fails CI.
 
@@ -33,10 +35,12 @@ commit on `main` reaches every seat that has the plugin installed, through plugi
 the Claude org console. No secrets or Infisical values are involved.
 
 ## Layout
-- `plugins/setkernel/`: the plugin: `skills/` (`verify`, `review-blockers`, `ship-pr`, and
-  `request-review` with its POSIX-sh helper), `agents/` (`explorer`, `reviewer`), `hooks/` (POSIX
-  sh: the `SessionStart` context hook, `git-guard.sh`, the `PreToolUse` git guard, `d1-guard.sh`,
-  the always-on `PreToolUse` D1 guard, the opt-in `Stop` verify gate, and the opt-in `Stop`
+- `plugins/setkernel/`: the plugin: `skills/` (`verify`, `review-blockers`, `ship-pr`,
+  `request-review` with its POSIX-sh helper, and the procedure skills `tracking`, `filing`, `merging`,
+  `signing`, `version-holds`, `fonts`), `agents/` (`explorer`, `reviewer`), `hooks/` (POSIX sh:
+  `session-context.sh`, the `SessionStart` context hook; `git-guard.sh`, the `PreToolUse` git guard;
+  `d1-guard.sh`, the always-on `PreToolUse` D1 guard; `config-change.sh`, the `ConfigChange`
+  settings-change audit; `verify-gate.sh`, the opt-in `Stop` verify gate; and the opt-in `Stop`
   check-evidence hook, with its `check-evidence.mjs`).
 - `plugins/setkernel/.mcp.json`: vendor-hosted docs MCP servers only (Better Auth, Cloudflare Docs), no account, no
   write access (#116). On the VMs `strictPluginOnlyCustomization` loads MCP servers only from plugins, so a repo's
@@ -49,8 +53,9 @@ the Claude org console. No secrets or Infisical values are involved.
 - `bin/generate`: builds the generated files below from those sources.
 - `bin/check-core-paste` and `.github/workflows/rules.yml`: a PR that changes `rules/core.md` names its `owner` paste issue
   (`Paste: #N`); each new rules release on `main` is tagged `rules-<12 hex of its sha256>` with the digest in the message.
-- `tests/run.sh`: tests for the generator, the session hook, the verify gate, the D1 guard, the
-  request-review helper.
+- `tests/run.sh`: tests for the generator, the session hook, the git guard, the verify gate, the D1
+  guard, the transcript-check hook, the settings-change audit, the request-review helper and
+  `bin/check-core-paste`.
 
 ## Traps and don't-touch
 - Generated, never edit by hand: `managed/settings.json`, `rules/org-rules.md` (core plus index, which hq's runs fetch),

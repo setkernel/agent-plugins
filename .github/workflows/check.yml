@@ -1,4 +1,4 @@
-# CI for the org plugin: generator and hook tests, generated-file drift, ShellCheck.
+# CI for the org plugin: generator and hook tests, generated-file drift, ShellCheck, JSON, plugin validation.
 name: check
 
 on:
@@ -29,11 +29,22 @@ jobs:
       - name: ShellCheck
         run: shellcheck -S warning bin/generate bin/check-core-paste plugins/setkernel/hooks/*.sh plugins/setkernel/skills/request-review/*.sh tests/run.sh
       - name: JSON is valid
-        run: for f in .claude-plugin/marketplace.json plugins/setkernel/.claude-plugin/plugin.json plugins/setkernel/hooks/hooks.json managed/*.json policy/versions.json; do jq empty "$f"; done
+        run: for f in .claude-plugin/marketplace.json plugins/setkernel/.claude-plugin/plugin.json plugins/setkernel/hooks/hooks.json plugins/setkernel/.mcp.json managed/*.json policy/versions.json; do jq empty "$f"; done
+      - name: Install Claude Code 2.1.348 (pinned, no login)
+        run: npm install -g --no-fund --no-audit @anthropic-ai/claude-code@2.1.348
+      # `validate .` checks the marketplace manifest only; `validate plugins/setkernel` also checks the
+      # skills, agents, hooks and MCP files. Both exit 1 on an error; the missing-`version` warning passes.
+      - name: Plugin validates
+        env:
+          DISABLE_AUTOUPDATER: "1"
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+        run: |
+          claude plugin validate .
+          claude plugin validate plugins/setkernel
 
   # The hooks run on people's Macs too, where /bin/sh is bash 3.2 in POSIX mode and sed, awk, tr and
   # find are the BSD tools (#148). The tests run there under the runner's own /bin/sh (SHELL_UNDER_TEST
-  # unset); the drift, ShellCheck and JSON checks above don't depend on the OS.
+  # unset); the other checks above (drift, ShellCheck, JSON, plugin validation) stay Ubuntu-only.
   test-macos:
     runs-on: macos-latest
     timeout-minutes: 15
