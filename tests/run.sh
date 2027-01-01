@@ -222,7 +222,7 @@ expect 1 "stale: plugins/setkernel/policy/holds.md" "a policy edit without regen
   sh -c "jq '.holds[0].summary = \"changed\"' '$tmp/copy/policy/versions.json' >'$tmp/v.json' && mv '$tmp/v.json' '$tmp/copy/policy/versions.json' && sh '$tmp/copy/bin/generate' --check"
 
 # The managed deny list: a secret closed to Read is closed to Edit too, a wrangler denial covers
-# `npx wrangler` as well, and the example files stay open (a `!` rule carves only from rules before it).
+# `npx wrangler` as well, and no rule tries to carve out a file with `!`.
 deny_jq() { jq -er "(.permissions.deny) as \$d | $1" "$root/managed/settings.json"; }
 missing='if . == [] then "none missing" else ("missing: " + join(", ")), false end'
 expect 0 "none missing" "every Read denial has an Edit twin" -- \
@@ -246,8 +246,8 @@ expect 0 "none missing" "npm publish and gh release create are denied" -- \
   deny_jq "[\"Bash(npm publish:*)\", \"Bash(gh release create:*)\"] - \$d | $missing"
 expect 0 "none missing" "every wrangler denial covers any runner (npx, pnpm, yarn, bunx) too" -- \
   deny_jq "[\$d[] | select(startswith(\"Bash(wrangler \") and endswith(\":*)\")) | .[5:-1] | sub(\":\\\\*\$\"; \"\") | \"Bash(* \" + . + \")\", \"Bash(* \" + . + \" *)\"] - \$d | $missing"
-expect 0 "none missing" ".dev.vars.* is denied and the example files are carved out" -- \
-  deny_jq "[\"Read(**/.dev.vars.*)\", \"Read(!.env.example)\", \"Read(!.dev.vars.example)\"] - \$d | $missing"
+expect 0 "^0$" "no Read or Edit denial starts with !, which carves nothing out (#112)" -- \
+  deny_jq '[$d[] | select(test("^(Read|Edit)\\(!"))] | length'
 expect 0 "none missing" "home-directory credentials are denied, and shell startup files closed to edits" -- \
   deny_jq "[\"~/.ssh/**\", \"~/.config/sk-agent/**\", \"~/.config/setkernel-lead/**\", \"~/.config/ops-alert/**\", \"~/.config/estate-snapshot/**\", \"~/.claude/.credentials.json\", \"~/.git-credentials\", \"~/.npmrc\", \"~/.docker/config.json\"]
     | map(\"Read(\" + . + \")\") + [\"Edit(~/.bashrc)\", \"Edit(~/.zshrc)\", \"Edit(~/.profile)\"] - \$d | $missing"
@@ -360,19 +360,32 @@ npm run build
 pnpm install
 EOF
 
-# Read and Edit rules use gitignore syntax (permissions doc, "Read and Edit"), so git check-ignore
-# stands in for the matcher: project rules depth-independent with the example files open, home
-# rules matched from the home directory with ~/.config/gh left open for the agents.
+# Read and Edit rules use gitignore syntax (permissions doc, "Read and Edit"), in any case, so git
+# check-ignore stands in for the Read tool's matcher, with one difference: a deny rule only denies, so a
+# leading `!` is escaped to the literal character it is to Claude Code (#112). Home rules are matched
+# from the home directory with ~/.config/gh left open for the agents.
 gi=$tmp/gitignore
 mkdir -p "$gi/project" "$gi/home" && git -C "$gi/project" init -q && git -C "$gi/home" init -q
 jq -r '.permissions.deny[] | select(startswith("Read(")) | .[5:-1] | select(startswith("~/") or startswith("//") | not) | sub("^\\./"; "")' \
-  "$root/managed/settings.json" >"$gi/project/.gitignore"
+  "$root/managed/settings.json" >"$gi/rules"
+sed 's/^!/\\!/' "$gi/rules" >"$gi/project/.gitignore"
 jq -r '.permissions.deny[] | select(startswith("Read(~/")) | .[7:-1]' "$root/managed/settings.json" >"$gi/home/.gitignore"
-for p in .env apps/api/.env .env.production apps/web/.env.local .dev.vars workers/x/.dev.vars.staging certs/site.pem keys/AuthKey.p8 deep/id_ed25519; do
-  expect 0 "" "Read denies $p" -- git -C "$gi/project" check-ignore -q --no-index "$p"
+# The Bash sandbox builds its read denials from the same rules with its own glob matcher (glob-pattern.js in
+# @anthropic-ai/sandbox-runtime): a set such as [a-d] works, but `^` and `!` in one are members, not negation.
+sed -e 's/[.]/\\./g' -e 's/\[^/[\\^/g' -e 's/?/[^\/]/g' -e 's/\*\*\//@GS@/g' -e 's/\*/[^\/]*/g' -e 's/@GS@/(.*\/)?/g' \
+  -e 's/^/^/' -e 's/$/(\/.*)?$/' "$gi/rules" >"$gi/sandbox"
+read_denies() { git -C "$gi/project" -c core.ignorecase=true check-ignore -q --no-index "$1"; }
+sandbox_denies() { printf '%s\n' "$1" | LC_ALL=C grep -qE -f "$gi/sandbox"; }
+for p in .env apps/api/.env .env.production apps/web/.env.local .env.development .env.staging .env.test .env.e2e .env.EU \
+  .env.expo .env.1 .env.-x .env._x .env.example.local .env.example~ .env.examples \
+  .dev.vars workers/x/.dev.vars.staging .dev.vars.production .dev.vars.eu .dev.vars.example.local \
+  certs/site.pem keys/AuthKey.p8 deep/id_ed25519; do
+  expect 0 "" "Read denies $p" -- read_denies "$p"
+  expect 0 "" "the sandbox denies $p" -- sandbox_denies "$p"
 done
 for p in .env.example apps/api/.env.example .dev.vars.example workers/x/.dev.vars.example src/env.ts README.md; do
-  expect 1 "" "Read allows $p" -- git -C "$gi/project" check-ignore -q --no-index "$p"
+  expect 1 "" "Read allows $p" -- read_denies "$p"
+  expect 1 "" "the sandbox allows $p" -- sandbox_denies "$p"
 done
 for p in .ssh/id_ed25519 .ssh/config .config/sk-agent/env .claude/.credentials.json .git-credentials .npmrc .docker/config.json; do
   expect 0 "" "Read denies ~/$p" -- git -C "$gi/home" check-ignore -q --no-index "$p"
@@ -382,10 +395,6 @@ for p in .config/gh/hosts.yml .claude/settings.json .bashrc .gitconfig; do
 done
 expect 0 "none missing" "keys and certificates are denied at any depth" -- \
   deny_jq "[\"*.pem\", \"*.key\", \"*.p8\", \"*.p12\", \"*.jks\", \"*.keystore\", \"*.mobileprovision\", \"id_rsa\", \"id_ed25519\"] | map(\"Read(**/\" + . + \")\") - \$d | $missing"
-expect 0 "carve-outs last" "each carve-out follows the denials it opens" -- \
-  deny_jq '[$d | to_entries[] | select(.value | test("^(Read|Edit)\\(")) | {key, carve: (.value | test("^(Read|Edit)\\(!"))}]
-    | ([.[] | select(.carve) | .key] | min) as $first | ([.[] | select(.carve | not) | .key] | max) as $last
-    | if $first > $last then "carve-outs last" else "a carve-out at \($first) comes before a denial at \($last)", false end'
 
 # The reviewer blocks PR bodies that ask the owner to hand-create tokens or paste secrets (#27).
 # A static check: the prompt names the triggers and pointers, the bad fixture hits a trigger, the good one hits none.
