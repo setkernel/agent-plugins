@@ -47,6 +47,11 @@ git guard covers only the git commands a text rule can't pin down. The other hoo
   `d1 delete`, `d1 time-travel restore`, and `delete` for an R2 bucket, KV namespace, queue or Pages
   project), in the forms people type (any runner: `npx`, `pnpm`, `yarn`, `bunx`), secret files at any depth with the
   example files left open, home-directory credentials, and edits to shell startup files.
+  A deny rule can't be carved out with `!`: the Bash sandbox reads `!.env.example` as a file of that name (#112). So the
+  `.env.*` and `.dev.vars.*` rules are spelled to miss `example`: one pattern per letter that differs (not `e`, then
+  not `x`, then not `a`) and one for anything after `example`. They use plain ranges, because `[!e]` and `[^e]` don't
+  negate in the sandbox. Not denied either: a suffix that is just `e` or `ex`, or that starts `exa` without being
+  `example` plus more (`.env.exam`), so don't name a secret file that way.
 - **The git guard** (`plugins/setkernel/hooks/git-guard.sh`, `PreToolUse` on Bash) splits the
   command line and blocks a force push, a push to the default branch, deleting a remote branch,
   `git reset --hard` and `git clean -f`, however they are spelled (`git -C dir`, `sh -c`, aliases).
