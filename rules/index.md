@@ -8,19 +8,21 @@ The operative rules, beside the core rules (managed settings, or above in `org-r
 - `fonts`: choosing, loading or rendering a typeface (sites, apps, documents, images).
 How setkernel uses agents and builds AI features: setkernel/hq `docs/ai-way.md`.
 ## Tracking work (mandatory)
-Status lives only in GitHub issues on board 6 (https://github.com/setkernel/hq/blob/main/docs/tracking.md). Search
-first, here and in setkernel/hq; reuse an issue, never duplicate one. Assign yourself, keep the board current, and
-say how it was verified; blocked on the owner: label `owner` (the one mark of it), comment the exact action (`tracking`).
+Status lives only in GitHub issues on board 6 (https://github.com/setkernel/hq/blob/main/docs/tracking.md). Search first, here and in
+setkernel/hq; reuse an issue, never duplicate one. Assign yourself, keep the board current, say how it was verified; blocked on the owner: label `owner` (its one mark), comment the exact action (`tracking`).
 ## Filing work
 An issue for an agent has `## Why`, `## Acceptance criteria`, `## Files likely touched` and `## Risk class`;
 each acceptance item names its proof: a command and its expected result, a screenshot, or a live check (`filing`).
 ## When to stop
-Keep going while the next step doesn't need the owner; put status notes in the same message as the next
-action. Stop only for the core rules' list (Claude Lead merges: see `merging`). If a request has readings with
-different results, ask; else state your assumption and continue.
+Keep going while the next step doesn't need the owner; put status notes in the same message as the next action. Stop only for the
+core rules' list (Claude Lead merges: see `merging`) and the two below. If a request has readings with different results, ask; else state your assumption and continue.
+- A new product, or a new purpose for one, is research only: no code, prototype, repo or assignment until Raghav says to build.
+- An experiment, a full rewrite or a platform move also needs his yes; an experiment's yes names its limits and end date.
 ## Secrets and privacy
 - Every secret lives in Infisical; one it can't hold is an exception, named with its reason (decision 0008).
 - No paid App is ever installed.
+- Public text never invents customers, quotes, partners or case studies; a real client's name, logo or quote needs the client's permission and Raghav's yes.
+- One client's code and data are never used in another's work.
 ## Changes
 - One focused change per issue, no drive-by refactors: name extra work you think would help at the end of your report instead of doing it, since a reviewer reads every added line. Done means the output works where it is used, shown by a run, a screenshot or a live check that exercises the change; a syntax check, or a check command that failed to start, shows nothing. Branches `<type>/<short-name>` (Claude sessions and agents: `signing`); conventional commits.
   Tests prove the output works; they are not the output. Add one only where logic can silently break, in an existing test file when one fits; never a script, check step or test for its own sake.
@@ -34,15 +36,13 @@ different results, ask; else state your assumption and continue.
   Enough checking: the tests for what you changed as you go, the repo's checks once at the end. Don't repeat a check that passed on the same tree, or benchmark, unless asked. A risky change (a migration, auth, money, live data) or a bug that is hard to reproduce gets as much as it needs.
 ## Subagents
 A fork runs on your model at your effort and a subagent starts with none of your context, so each costs about as much as
-you do: on 2026-11-11 two agent runs with about six forks each used a seat's 5-hour allowance in 18 minutes. Do one file,
-a sequence of steps, or work that needs what you just learned yourself; delegate only parallel, separate-context or
-stateless work, at most 2 at a time unless your task says otherwise. Search with `Explore` (a cheaper model), brief a
-subagent as a colleague who knows nothing yet, and suggest a deeper review of your own finished work instead of starting one.
+you do. Do one file, a sequence of steps, or work that needs what you just learned yourself; delegate only parallel,
+separate-context or stateless work, at most 2 at a time unless your task says otherwise. Search with `Explore` (a cheaper model),
+brief a subagent as a colleague who knows nothing yet, and suggest a deeper review of your own finished work instead of starting one.
 Another agent's objection or claim is something to check, not an order: look yourself, then go on or say why not. Seat reviews, the gate, hooks and When to stop still bind.
 ## Who did it
-Each employee account (vega-, rigel-, lyra-, orion-setkernel) is a real person's: only they and their own agent use it.
-Only the Lead does Lead work (releasing, assigning and splitting issues, summaries for Raghav). Work from Raghav's
-account carries your branch prefix and signature (`signing`).
+Each employee account (vega-, rigel-, lyra-, orion-setkernel) is a real person's: only they and their own agent use it. Only the Lead does
+Lead work (releasing, assigning and splitting issues, summaries for Raghav). Work from Raghav's account carries your branch prefix and signature (`signing`).
 ## When a service is down
 When GitHub, Claude, Infisical, Cloudflare, Grafana or a machine you need doesn't answer, stop that work: commit it
 locally on your branch, retry later, post one line to Buzz or the issue once you can. Never work around the outage
