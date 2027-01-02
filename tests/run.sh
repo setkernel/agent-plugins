@@ -54,7 +54,7 @@ expect 0 "One more rule." "regenerating carries a core edit into org-rules.md" -
 expect 0 "" "the core rules stay within 1.5 KB" -- test "$(wc -c <"$root/rules/core.md")" -le 1536
 # A PR that changes the core names an open `owner` issue for the console paste (#81). A stub gh answers for
 # issue 7 (open, owner), 8 (open, no owner label) and 9 (closed, owner); git runs in a throwaway repo.
-mkdir -p "$tmp/paste/bin" "$tmp/paste/repo/bin" "$tmp/paste/repo/rules"
+mkdir -p "$tmp/paste/bin" "$tmp/paste/repo/bin" "$tmp/paste/repo/rules" "$tmp/paste/repo/managed"
 cat >"$tmp/paste/bin/gh" <<'STUB'
 #!/bin/sh
 case "$3" in
@@ -67,6 +67,7 @@ STUB
 chmod +x "$tmp/paste/bin/gh"
 cp "$root/bin/check-core-paste" "$tmp/paste/repo/bin/"
 cp "$root/rules/core.md" "$root/rules/index.md" "$tmp/paste/repo/rules/"
+cp "$root/managed/settings.json" "$tmp/paste/repo/managed/"
 git -C "$tmp/paste/repo" init -q
 git -C "$tmp/paste/repo" add -A
 git -C "$tmp/paste/repo" -c user.name=t -c user.email=t@example.com commit -qm base
@@ -82,6 +83,25 @@ expect 1 "must be an open issue labelled owner" "an issue without the owner labe
 expect 1 "must be an open issue labelled owner" "a closed paste issue fails" -- paste_check "Paste: #9"
 expect 1 "could not read" "an issue gh can't find fails" -- paste_check "Paste: #404"
 expect 1 "Paste: #N" "an issue in another repo does not count" -- paste_check "Paste: setkernel/hq#7"
+# A settings-only change reaches the console by the same paste, so it needs the issue too (#163).
+git -C "$tmp/paste/repo" checkout -q -- rules
+echo '{"sandbox":{"enabled":false}}' >"$tmp/paste/repo/managed/settings.json"
+expect 1 "managed/settings.json changed" "a settings-only change without a paste issue fails" -- paste_check ""
+git -C "$tmp/paste/repo" checkout -q -- managed
+# What main merged after the event's base sha is not the PR's change (#163): on a merge of an index-only branch into
+# a main whose core changed, run the command rules.yml runs, with BASE_SHA set to the older base.
+paste_git() { git -C "$tmp/paste/repo" -c user.name=t -c user.email=t@example.com "$@"; }
+old_base=$(paste_git rev-parse HEAD)
+paste_git checkout -q -b feature
+printf 'More index.\n' >>"$tmp/paste/repo/rules/index.md"
+paste_git commit -qam feature
+paste_git checkout -q -b newer-main "$old_base"
+printf 'One more rule.\n' >>"$tmp/paste/repo/rules/core.md"
+paste_git commit -qam core
+paste_git merge -q --no-ff -m merge feature
+ci_paste_cmd=$(sed -n 's/^ *run: \(bin\/check-core-paste .*\)$/\1/p' "$root/.github/workflows/rules.yml")
+ci_paste_check() { (cd "$tmp/paste/repo" && env PATH="$tmp/paste/bin:$PATH" PR_BODY="" BASE_SHA="$old_base" $sh_cmd -c "$ci_paste_cmd"); }
+expect 0 "core unchanged" "a core change main merged meanwhile needs no paste issue from the PR" -- ci_paste_check
 # A forceLoginOrgUUID placeholder never reaches the pasted file; a filled-in UUID does.
 expect 1 "" "managed/settings.json holds no REPLACE_WITH_ placeholder" -- grep -q REPLACE_WITH_ "$root/managed/settings.json"
 jq '.forceLoginOrgUUID = "00000000-0000-0000-0000-000000000000"' "$root/managed/settings.base.json" >"$tmp/copy/managed/settings.base.json"
