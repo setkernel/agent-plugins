@@ -51,8 +51,8 @@ the Claude org console. No secrets or Infisical values are involved.
 - `managed/settings.base.json`: hand-edited part of the managed settings (`permissions.deny`,
   marketplaces, enabled plugins: ours plus the vendors' own Svelte and Better Auth plugins, first-party only).
 - `bin/generate`: builds the generated files below from those sources.
-- `bin/check-core-paste` and `.github/workflows/rules.yml`: a PR that changes `rules/core.md` names its `owner` paste issue
-  (`Paste: #N`); each new rules release on `main` is tagged `rules-<12 hex of its sha256>` with the digest in the message.
+- `bin/check-core-paste` and `.github/workflows/rules.yml`: a PR that changes `rules/core.md` or `managed/settings.json`
+  names its `owner` paste issue (`Paste: #N`); each new rules release on `main` is tagged `rules-<12 hex of its sha256>` with the digest in the message.
 - `tests/run.sh`: tests for the generator, the session hook, the git guard, the verify gate, the D1
   guard, the transcript-check hook, the settings-change audit, the request-review helper and
   `bin/check-core-paste`.

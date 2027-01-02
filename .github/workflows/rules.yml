@@ -1,6 +1,6 @@
 # The org rules release (#81).
-# - On a PR: a change to the core (rules/core.md, managed claudeMd) needs an open `owner` issue for
-#   Raghav's console paste, named in the PR body as `Paste: #N` (bin/check-core-paste).
+# - On a PR: a change to the core (rules/core.md, managed claudeMd) or to managed/settings.json needs an open
+#   `owner` issue for Raghav's console paste, named in the PR body as `Paste: #N` (bin/check-core-paste).
 # - On main: each new rules/org-rules.md is tagged `rules-<first 12 hex of its sha256>`, an annotated tag
 #   whose message holds the full digest. hq's runs pin a tag and its digest and check both.
 name: rules
@@ -26,12 +26,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: A core change names its paste issue
+      - name: A core or settings change names its paste issue
         env:
           GH_TOKEN: ${{ github.token }}
           PR_BODY: ${{ github.event.pull_request.body }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: bin/check-core-paste "$BASE_SHA"
+        # The checkout is the PR's merge commit: its first parent is the main it merges into. The event's base
+        # commit can be older, and would count what other PRs merged since as this PR's change (#163).
+        run: bin/check-core-paste HEAD^1
 
   release-tag:
     if: github.event_name == 'push'

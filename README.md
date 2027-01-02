@@ -18,7 +18,7 @@ from `main`; every merge needs Raghav's code-owner approval.
 | `managed/settings.base.json` | Hand-edited part of the server-managed settings: the org `permissions.deny` list, the marketplaces and enabled plugins (ours, plus Svelte's official plugin from `sveltejs/ai-tools` and Better Auth's official skills from `better-auth/skills`, #116; both pinned to a reviewed commit), org-only hooks (`allowManagedHooksOnly`), merging with the VMs' policy file (`managedSourcesBehavior: "merge"`), login, update and retention policy, and the Claude Code telemetry `env` (metrics, events and traces by OTLP to sk-obs02's collector, which feeds OpenObserve; content redacted; setkernel/hq#90). |
 | `managed/settings.json` | Generated. The draft JSON Raghav pastes into the Claude org console (server-managed settings). |
 | `bin/generate` | The generator (POSIX sh + `jq`). |
-| `bin/check-core-paste`, `.github/workflows/rules.yml` | The rules release (#81). On a PR, a change to `rules/core.md` fails unless the body names an open `owner` issue for the console paste (`Paste: #N`). On `main`, each new `rules/org-rules.md` gets an annotated tag `rules-<first 12 hex of its sha256>` whose message holds the full digest; hq's runs pin a tag and its digest. |
+| `bin/check-core-paste`, `.github/workflows/rules.yml` | The rules release (#81). On a PR, a change to `rules/core.md` or `managed/settings.json` fails unless the body names an open `owner` issue for the console paste (`Paste: #N`). On `main`, each new `rules/org-rules.md` gets an annotated tag `rules-<first 12 hex of its sha256>` whose message holds the full digest; hq's runs pin a tag and its digest. |
 | `policy/versions.json` | **The one source of the org version holds** (today one: `phpcs-3`, PHP_CodeSniffer stays on 3.x). |
 | `plugins/setkernel/policy/holds.md`, `plugins/setkernel/policy/index.md` | Generated. The holds as text and a copy of the rules index; the plugin's SessionStart hook prints both into every Claude session. |
 | `tests/run.sh` | Tests for the generator, the session hook, the git guard, the verify gate, the D1 guard, the transcript-check hook, the settings-change audit, the request-review skill and `bin/check-core-paste`. |
@@ -27,11 +27,13 @@ In Claude Code the plugin's components are namespaced: `/setkernel:verify`, `set
 
 ## Change the org rules, the deny list or the plugin
 
-1. Edit `rules/core.md` (at most 1.5 KB; a change to it needs Raghav's console paste: file an `owner` issue for it and put `Paste: #N` in the PR body), `rules/index.md`
+1. Edit `rules/core.md` (at most 1.5 KB), `rules/index.md`
    (the hook's whole output stays under 10,000 characters), a procedure skill,
    `managed/settings.base.json`, or the files under `plugins/setkernel/`.
 2. Run `bin/generate`, then `tests/run.sh`. Commit the generated files with the change;
-   `bin/generate --check` must print "generated files are current".
+   `bin/generate --check` must print "generated files are current". If `managed/settings.json` changed (from
+   `rules/core.md` or `managed/settings.base.json`), it needs Raghav's console paste: file an `owner` issue for it
+   and put `Paste: #N` in the PR body.
 3. Validate the plugin: `claude plugin validate .` (the only expected warning is the missing
    `version`, which is deliberate).
 4. After merge, plugin changes reach every seat through auto-update. A change to
